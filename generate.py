@@ -724,6 +724,13 @@ def main():
     ap.add_argument('--use', default='add,mul,Nat,Bool',
                     help='comma-separated prelude names exposed as '
                          'variables to the generator')
+    ap.add_argument('--postulate', action='append', default=[],
+                    metavar='NAME=TYPE',
+                    help="add an axiom, e.g. --postulate 'F=U0' "
+                         "--postulate 'fadd=(-> F F F)'; postulates are "
+                         'auto-exposed and compute nothing (free-algebra '
+                         'syntax; postulated equalities break canonicity '
+                         'for goals that use them)')
     ap.add_argument('--max-size', type=int, default=11)
     ap.add_argument('--min-budget', type=int, default=3)
     ap.add_argument('--max-budget', type=int, default=60)
@@ -736,6 +743,12 @@ def main():
     args = ap.parse_args()
 
     use = [u for u in args.use.split(',') if u]
+    for spec in args.postulate:
+        nm, _, ty = spec.partition('=')
+        if not ty:
+            sys.exit(f"--postulate: expected NAME=TYPE, got {spec!r}")
+        prelude.postulate(nm.strip(), parse_goal(ty))
+        use.append(nm.strip())
     for u in use:
         if u not in prelude.CTX:
             sys.exit(f'--use: unknown name {u!r}')

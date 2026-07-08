@@ -56,6 +56,19 @@ def define(name, ty, tm):
     DEFS.append((name, ety, etm))
 
 
+def postulate(name, ty):
+    """An axiom: a name with a type and no definition. Its value is a
+    stuck neutral, so it computes nothing — enumeration over postulated
+    signatures produces free-algebra syntax trees, and postulated
+    equalities enter proofs as constructors without computation rules
+    (breaking canonicity for the goals that use them, which is the
+    per-dataset trade LANGUAGE.md prescribes)."""
+    _, ety = infer_type(CTX, ENV, 0, ty)
+    CTX[name] = eval_(ety, ENV)
+    ENV[name] = ('VNe', ('free', name), ())
+    DEFS.append((name, ety, None))
+
+
 def data(name, indices, cons):
     return ('mu', {'name': name, 'indices': indices, 'cons': cons})
 
@@ -198,6 +211,8 @@ define('append',
 from kernel import register_data  # noqa: E402
 
 for _name, _ty, _etm in DEFS:
+    if _etm is None:
+        continue
     _t, _params = _etm, []
     while _t[0] == 'lam':
         _params.append(_t[1])

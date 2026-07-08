@@ -289,7 +289,9 @@ def quote(v, l, names=None):
         return t
     if k == 'VNe':
         h = v[1]
-        if names is not None and h[1] < len(names):
+        if h[0] != 'lvl':
+            t = ('var', h[1])
+        elif names is not None and h[1] < len(names):
             t = ('var', names[h[1]])
         else:
             t = ('var', f'%{h[1]}')
