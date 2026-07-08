@@ -1,0 +1,602 @@
+#!/usr/bin/env python3
+"""Type-directed sampler and enumerator for Warp (see LANGUAGE.md).
+
+Any type is a goal. At a datatype goal the productions are its
+constructors (read off the declaration), variables, eliminations, and
+application spines -- a finite syntactic choice, so first-order data
+goals like (-> Nat Nat) are cheap. At an Id or Sig goal the same
+machinery is proof search: indexed constructors are generated and their
+result indices checked definitionally (generate-and-check), so theorem
+goals are exactly as slow as they deserve to be. At a universe goal the
+sampler emits *types*, including fresh data declarations -- datatype
+declarations are terms, so the MDL prior extends to them.
+
+    --enumerate N   first N inhabitants in order of description length
+    --samples N     random inhabitants under a geometric DL prior
+    --goal U0 --samples K --inhabit J   sample types, then inhabit them
+
+Description length is one node per construct (count_nodes in kernel.py);
+numerals are constructor trees and cost what unary costs -- positional
+representations are user-definable datatypes, so representation price
+is a modelling choice, not a kernel stipulation.
+"""
+
+import argparse
+import random
+import sys
+
+from kernel import (check, infer_type, eval_, vapp, vapps, capply, conv,
+                    quote, to_str, count_nodes, case_type, mu_parts,
+                    vvar, TypeErr, OutOfFuel, set_fuel)
+import prelude
+from prelude import nat
+
+set_fuel(10 ** 9)
+
+
+class Fail(Exception):
+    pass
+
+
+def safe_conv(a, b, l):
+    try:
+        return conv(a, b, l)
+    except (TypeErr, OutOfFuel):
+        return False
+
+
+class Scope:
+    """Local variables (name, type value) over the prelude globals."""
+
+    def __init__(self, vars_, ctx, env, names):
+        self.vars = vars_
+        self.ctx = ctx
+        self.env = env
+        self.names = names
+
+    @property
+    def l(self):
+        return len(self.names)
+
+    def bind(self, nm, tv):
+        v = vvar(self.l)
+        return Scope(self.vars + [(nm, tv)], {**self.ctx, nm: tv},
+                     {**self.env, nm: v}, self.names + [nm]), v
+
+
+def root_scope(use):
+    ctx, env = dict(prelude.CTX), dict(prelude.ENV)
+    vars_ = [(nm, prelude.CTX[nm]) for nm in use]
+    return Scope(vars_, ctx, env, [])
+
+
+def eval_arg(sc, a, tv):
+    """Check a candidate term against its type and evaluate it."""
+    ea = check(sc.ctx, sc.env, sc.l, a, tv)
+    return eval_(ea, sc.env)
+
+
+def is_data(tv):
+    return tv[0] == 'VMu' and len(tv[3]) == len(tv[1]['indices'])
+
+
+def goal_level(sc, goal):
+    try:
+        lv, _ = infer_type(sc.ctx, sc.env, sc.l,
+                           quote(goal, sc.l, sc.names))
+        return lv
+    except (TypeErr, OutOfFuel):
+        return 0
+
+
+def const_motive(sc, goal, n_indices):
+    """A constant motive (term and value) ignoring indices and target."""
+    mt = quote(goal, sc.l, sc.names)
+    for j in range(n_indices + 1):
+        mt = ('lam', f'_m{j}', mt)
+
+    def constv(k):
+        if k == 0:
+            return goal
+        return ('VLam', '_', lambda _v, k=k: constv(k - 1))
+
+    # constv must absorb n_indices + 1 arguments then yield the goal
+    def pv(k=n_indices + 1):
+        return constv(k)
+
+    return mt, pv()
+
+
+# ---------------------------------------------------------------------------
+# Enumeration: all inhabitants of exactly `size` nodes, smallest first at
+# the caller. Every emitted candidate is re-checked at the root.
+# ---------------------------------------------------------------------------
+
+def enum_at(sc, goal, size):
+    if size < 1:
+        return
+    if size == 1:
+        for nm, tv in sc.vars:
+            if safe_conv(tv, goal, sc.l):
+                yield ('var', nm)
+        if goal[0] == 'VU' and goal[1] >= 1:
+            yield ('u', goal[1] - 1)
+    if goal[0] == 'VPi':
+        x = f'x{sc.l}'
+        sc2, xv = sc.bind(x, goal[2])
+        for b in enum_at(sc2, capply(goal[1], goal[3], xv), size - 1):
+            yield ('lam', x, b)
+    if is_data(goal):
+        yield from enum_cons(sc, goal, size)
+        yield from enum_elims(sc, goal, size)
+    if goal[0] == 'VU' and size >= 3:
+        for ds in range(1, size - 1):
+            for dA in enum_at(sc, goal, ds):
+                try:
+                    Av = eval_arg(sc, dA, goal)
+                except (TypeErr, OutOfFuel):
+                    continue
+                x = f'x{sc.l}'
+                sc2, _ = sc.bind(x, Av)
+                for dB in enum_at(sc2, goal, size - 1 - ds):
+                    yield ('pi', x, dA, dB)
+    yield from enum_spines(sc, goal, size)
+
+
+def enum_cons(sc, goal, size):
+    d, denv, idx = mu_parts(goal)
+    selfB = ('VMu', d, denv, ())
+    for tag, fields, res in d['cons']:
+        if 1 + len(fields) > size and fields:
+            continue
+
+        def go(i, fe, args, rem, tag=tag, fields=fields, res=res):
+            if i == len(fields):
+                if rem:
+                    return
+                try:
+                    if all(safe_conv(eval_(r, fe), g, sc.l)
+                           for g, r in zip(idx, res)):
+                        yield ('con', tag, args)
+                except (TypeErr, OutOfFuel):
+                    pass
+                return
+            f = fields[i]
+            try:
+                if f[0] == 'arg':
+                    Tv = eval_(f[2], fe)
+                else:
+                    Tv = vapps(selfB, [eval_(x, fe) for x in f[2]])
+            except (TypeErr, OutOfFuel):
+                return
+            hi = rem - (len(fields) - i - 1)
+            for s_i in range(1, hi + 1):
+                for a in enum_at(sc, Tv, s_i):
+                    try:
+                        av = eval_arg(sc, a, Tv)
+                    except (TypeErr, OutOfFuel):
+                        continue
+                    yield from go(i + 1, {**fe, f[1]: av},
+                                  args + [a], rem - s_i)
+
+        if fields:
+            yield from go(0, dict(denv), [], size - 1)
+        elif size == 1:
+            yield from go(0, dict(denv), [], 0)
+
+
+def enum_spines(sc, goal, size):
+    for nm, tv in sc.vars:
+        if tv[0] == 'VPi':
+            yield from spine(sc, ('var', nm), tv, 1, goal, size)
+
+
+def spine(sc, t, tv, used, goal, size):
+    if t[0] == 'app' and used == size and safe_conv(tv, goal, sc.l):
+        yield t
+    if tv[0] != 'VPi':
+        return
+    for asize in range(1, size - used):
+        for a in enum_at(sc, tv[2], asize):
+            try:
+                av = eval_arg(sc, a, tv[2])
+            except (TypeErr, OutOfFuel):
+                continue
+            yield from spine(sc, ('app', t, a), capply(tv[1], tv[3], av),
+                             used + 1 + asize, goal, size)
+
+
+def enum_elims(sc, goal, size):
+    for nm, tv in sc.vars:
+        if not is_data(tv):
+            continue
+        d, denv, _idx = mu_parts(tv)
+        ncons = len(d['cons'])
+        if size < 2 + max(1, ncons):
+            continue
+        glev = goal_level(sc, goal)
+        mt, Pv = const_motive(sc, goal, len(d['indices']))
+        selfB = ('VMu', d, denv, ())
+        ctypes = [(tag, case_type(denv, selfB, Pv, tag, fields, res))
+                  for tag, fields, res in d['cons']]
+
+        def gocases(i, rem, acc):
+            if i == ncons:
+                if rem == 0:
+                    yield dict(acc)
+                return
+            tag, ct = ctypes[i]
+            hi = rem - (ncons - i - 1)
+            for s_i in range(1, hi + 1):
+                for c in enum_at(sc, ct, s_i):
+                    yield from gocases(i + 1, rem - s_i, acc + [(tag, c)])
+
+        if ncons == 0:
+            yield ('elim', glev, ('var', nm), mt, {})
+            continue
+        for cs in gocases(0, size - 2, []):
+            yield ('elim', glev, ('var', nm), mt, cs)
+
+
+def enumerate_goal(sc, goal, want, max_size):
+    seen, found = set(), 0
+    for size in range(1, max_size + 1):
+        for t in enum_at(sc, goal, size):
+            key = to_str(t)
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                et = check(sc.ctx, sc.env, sc.l, t, goal)
+            except (TypeErr, OutOfFuel):
+                continue
+            yield t, et, size
+            found += 1
+            if found >= want:
+                return
+
+
+# ---------------------------------------------------------------------------
+# Sampling: weighted random descent with retries; index mismatches and
+# fuel blowups are rejections, so the realized distribution is the DL
+# prior conditioned on typeability and feasibility.
+# ---------------------------------------------------------------------------
+
+def weighted(rng, pairs):
+    total = sum(w for _, w in pairs)
+    pick = rng.uniform(0, total)
+    acc = 0.0
+    for item, w in pairs:
+        acc += w
+        if pick <= acc:
+            return item
+    return pairs[-1][0]
+
+
+DESC_N = [0]
+
+
+def sample_desc(sc, rng):
+    DESC_N[0] += 1
+    bases = [nm for nm, tv in sc.vars if safe_conv(tv, ('VU', 0), sc.l)]
+    cons = []
+    ncons = 1 + (rng.random() < 0.75) + (rng.random() < 0.3)
+    for ci in range(ncons):
+        fields = []
+        nf = rng.choice([0, 0, 1, 1, 2])
+        for fi in range(nf):
+            if ci > 0 and rng.random() < 0.45:
+                fields.append(('rec', f'r{fi}', []))
+            elif bases:
+                fields.append(('arg', f'a{fi}', ('var', rng.choice(bases))))
+        cons.append((f'c{ci}', fields, []))
+    return ('mu', {'name': f'T{DESC_N[0]}', 'indices': [], 'cons': cons})
+
+
+def sample_at(sc, goal, budget, rng, depth=0):
+    if depth > 40:
+        raise Fail()
+    if goal[0] == 'VPi':
+        x = f'x{sc.l}'
+        sc2, xv = sc.bind(x, goal[2])
+        return ('lam', x,
+                sample_at(sc2, capply(goal[1], goal[3], xv),
+                          budget - 1, rng, depth + 1))
+    opts = []
+    match_vars = [nm for nm, tv in sc.vars if safe_conv(tv, goal, sc.l)]
+    if match_vars:
+        opts.append((('var',), 1.6))
+    if is_data(goal):
+        opts.append((('con',), 1.5))
+        if budget >= 4 and any(is_data(tv) for _, tv in sc.vars):
+            opts.append((('elim',), 1.0))
+    if goal[0] == 'VU':
+        if goal[1] >= 1:
+            opts.append((('u',), 0.2))
+        opts.append((('pi',), 0.7))
+        opts.append((('data',), 0.9))
+    if budget >= 3 and any(tv[0] == 'VPi' for _, tv in sc.vars):
+        opts.append((('spine',), 1.2))
+    if not opts:
+        raise Fail()
+
+    for _try in range(8):
+        kind = weighted(rng, opts)[0]
+        try:
+            return sample_kind(sc, goal, budget, rng, depth, kind,
+                               match_vars)
+        except (Fail, TypeErr, OutOfFuel):
+            continue
+    raise Fail()
+
+
+def sample_kind(sc, goal, budget, rng, depth, kind, match_vars):
+    if kind == 'var':
+        if not match_vars:
+            raise Fail()
+        return ('var', rng.choice(match_vars))
+    if kind == 'u':
+        return ('u', goal[1] - 1)
+    if kind == 'pi':
+        dA = sample_at(sc, goal, max(1, budget // 3), rng, depth + 1)
+        Av = eval_arg(sc, dA, goal)
+        x = f'x{sc.l}'
+        sc2, _ = sc.bind(x, Av)
+        dB = sample_at(sc2, goal, max(1, budget - 1 - count_nodes(dA)),
+                       rng, depth + 1)
+        return ('pi', x, dA, dB)
+    if kind == 'data':
+        t = sample_desc(sc, rng)
+        check(sc.ctx, sc.env, sc.l, t, goal)
+        return t
+    if kind == 'con':
+        d, denv, idx = mu_parts(goal)
+        if not d['cons']:
+            raise Fail()
+        selfB = ('VMu', d, denv, ())
+        # small budgets should prefer non-recursive constructors
+        ws = [(c, 0.4 if any(f[0] == 'rec' for f in c[1]) and budget < 3
+               else 1.0) for c in d['cons']]
+        tag, fields, res = weighted(rng, ws)
+        fe, args = dict(denv), []
+        share = max(1, (budget - 1) // max(1, len(fields)))
+        for f in fields:
+            if f[0] == 'arg':
+                Tv = eval_(f[2], fe)
+            else:
+                Tv = vapps(selfB, [eval_(x, fe) for x in f[2]])
+            a = sample_at(sc, Tv, share, rng, depth + 1)
+            fe[f[1]] = eval_arg(sc, a, Tv)
+            args.append(a)
+        for g, r in zip(idx, res):
+            if not safe_conv(eval_(r, fe), g, sc.l):
+                raise Fail()
+        return ('con', tag, args)
+    if kind == 'spine':
+        heads = [(nm, tv) for nm, tv in sc.vars if tv[0] == 'VPi']
+        nm, tv = heads[rng.randrange(len(heads))]
+        t, used = ('var', nm), 1
+        while tv[0] == 'VPi':
+            a = sample_at(sc, tv[2], max(1, (budget - used) // 2),
+                          rng, depth + 1)
+            av = eval_arg(sc, a, tv[2])
+            t = ('app', t, a)
+            used += 1 + count_nodes(a)
+            tv = capply(tv[1], tv[3], av)
+        if not safe_conv(tv, goal, sc.l):
+            raise Fail()
+        return t
+    if kind == 'elim':
+        scruts = [(nm, tv) for nm, tv in sc.vars if is_data(tv)]
+        nm, tv = scruts[rng.randrange(len(scruts))]
+        d, denv, _idx = mu_parts(tv)
+        glev = goal_level(sc, goal)
+        mt, Pv = const_motive(sc, goal, len(d['indices']))
+        selfB = ('VMu', d, denv, ())
+        cases = {}
+        share = max(1, (budget - 2) // max(1, len(d['cons'])))
+        for tag, fields, res in d['cons']:
+            ct = case_type(denv, selfB, Pv, tag, fields, res)
+            cases[tag] = sample_at(sc, ct, share, rng, depth + 1)
+        return ('elim', glev, ('var', nm), mt, cases)
+    raise Fail()
+
+
+def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
+    for _ in range(tries):
+        budget = min(min_budget + int(rng.expovariate(1.0 / tau)),
+                     max_budget)
+        try:
+            t = sample_at(sc, goal, budget, rng)
+            et = check(sc.ctx, sc.env, sc.l, t, goal)
+            return t, et
+        except (Fail, TypeErr, OutOfFuel, RecursionError):
+            continue
+    raise RuntimeError('no sample found in tries')
+
+
+# ---------------------------------------------------------------------------
+# Goal expressions: a tiny s-expression surface over prelude names.
+#   (-> A B C)   (pi (x A) B)   (lam (x ...) e)   (f a b)   ints for Nat
+# ---------------------------------------------------------------------------
+
+CON_SUGAR = {'true', 'false', 'tt', 'zero', 'refl', 'nil'}
+
+
+def parse_goal(src):
+    toks = src.replace('(', ' ( ').replace(')', ' ) ').split()
+    pos = [0]
+
+    def rd():
+        if pos[0] >= len(toks):
+            raise ValueError(f'bad goal {src!r}')
+        t = toks[pos[0]]
+        pos[0] += 1
+        if t == '(':
+            xs = []
+            while pos[0] < len(toks) and toks[pos[0]] != ')':
+                xs.append(rd())
+            pos[0] += 1
+            return xs
+        if t == ')':
+            raise ValueError(f'bad goal {src!r}')
+        return t
+
+    x = rd()
+    if pos[0] != len(toks):
+        raise ValueError(f'bad goal {src!r}: trailing input')
+    return build(x)
+
+
+def build(x):
+    if isinstance(x, str):
+        if x == 'U0':
+            return ('u', 0)
+        if x == 'U1':
+            return ('u', 1)
+        if x.lstrip('-').isdigit():
+            return nat(int(x))
+        if x in CON_SUGAR:
+            return ('con', x, [])
+        return ('var', x)
+    if not x:
+        raise ValueError('empty form')
+    h = x[0]
+    if h == '->':
+        ts = [build(t) for t in x[1:]]
+        b = ts[-1]
+        for T in reversed(ts[:-1]):
+            b = ('pi', '_', T, b)
+        return b
+    if h == 'pi':
+        return ('pi', x[1][0], build(x[1][1]), build(x[2]))
+    if h == 'lam':
+        b = build(x[2])
+        for p in reversed(x[1]):
+            b = ('lam', p, b)
+        return b
+    if isinstance(h, str) and h == 'suc':
+        return ('con', 'suc', [build(x[1])])
+    t = build(h)
+    for a in x[1:]:
+        t = ('app', t, build(a))
+    return t
+
+
+# ---------------------------------------------------------------------------
+# Observation: for goals (Nat -> ... -> data), tabulate small inputs.
+# ---------------------------------------------------------------------------
+
+def natv(n):
+    v = ('VCon', 'zero', [], [])
+    for _ in range(n):
+        v = ('VCon', 'suc', [v], ['rec'])
+    return v
+
+
+def observe(sc, et, goal, window):
+    natV = prelude.ENV['Nat']
+    doms = []
+    g = goal
+    while g[0] == 'VPi' and len(doms) < 2:
+        if not safe_conv(g[2], natV, sc.l):
+            return None
+        doms.append(g[2])
+        g = capply(g[1], g[3], natv(0))
+    if not doms or g[0] == 'VPi':
+        return None
+    try:
+        fv = eval_(et, sc.env)
+        if len(doms) == 1:
+            vals = [to_str(quote(vapp(fv, natv(i)), sc.l, sc.names))
+                    for i in range(window)]
+            return ' '.join(vals)
+        rows = []
+        for i in range(window):
+            row = [to_str(quote(vapps(fv, [natv(i), natv(j)]),
+                                sc.l, sc.names))
+                   for j in range(window)]
+            rows.append(' '.join(row))
+        return '\n           '.join(rows)
+    except (TypeErr, OutOfFuel, RecursionError):
+        return None
+
+
+# ---------------------------------------------------------------------------
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument('--goal', required=True,
+                    help="e.g. '(-> Nat Nat)', '(Id Nat (add 2 2) 4)', "
+                         "'(Sig Nat (lam (n) (Id Nat n 2)))', 'U0'")
+    ap.add_argument('--enumerate', type=int, default=0, metavar='N',
+                    help='first N inhabitants in description-length order')
+    ap.add_argument('--samples', type=int, default=0, metavar='N',
+                    help='N random inhabitants under the DL prior')
+    ap.add_argument('--inhabit', type=int, default=0, metavar='K',
+                    help='with a universe goal: also sample K inhabitants '
+                         'of each sampled type')
+    ap.add_argument('--use', default='add,mul,Nat,Bool',
+                    help='comma-separated prelude names exposed as '
+                         'variables to the generator')
+    ap.add_argument('--max-size', type=int, default=11)
+    ap.add_argument('--min-budget', type=int, default=3)
+    ap.add_argument('--max-budget', type=int, default=60)
+    ap.add_argument('--tau', type=float, default=10.0)
+    ap.add_argument('--window', type=int, default=8)
+    ap.add_argument('--seed', type=int, default=None)
+    args = ap.parse_args()
+
+    use = [u for u in args.use.split(',') if u]
+    for u in use:
+        if u not in prelude.CTX:
+            sys.exit(f'--use: unknown name {u!r}')
+    sc = root_scope(use)
+    goalT = parse_goal(args.goal)
+    _, egoal = infer_type(sc.ctx, sc.env, 0, goalT)
+    goalV = eval_(egoal, sc.env)
+    print(f'goal: {to_str(egoal)}   '
+          f'(exposed: {", ".join(use) if use else "nothing"})')
+
+    rng = random.Random(args.seed)
+    shown = 0
+
+    if args.enumerate:
+        for t, et, size in enumerate_goal(sc, goalV, args.enumerate,
+                                          args.max_size):
+            obs = observe(sc, et, goalV, args.window)
+            print(f'#{shown:03d} [{count_nodes(t)} nodes]  {to_str(t)}')
+            if obs:
+                print(f'           {obs}')
+            shown += 1
+        if not shown:
+            print(f'no inhabitants of size <= {args.max_size} found')
+        return
+
+    n = args.samples or 10
+    seen = set()
+    for _ in range(n):
+        t, et = sample_goal(sc, goalV, rng, args.min_budget, args.tau,
+                            args.max_budget)
+        key = to_str(t)
+        dup = ' (dup)' if key in seen else ''
+        seen.add(key)
+        print(f'#{shown:03d} [{count_nodes(t)} nodes]{dup}  {to_str(t)}')
+        obs = observe(sc, et, goalV, args.window)
+        if obs:
+            print(f'           {obs}')
+        if args.inhabit and goalV[0] == 'VU':
+            tyV = eval_(et, sc.env)
+            for k in range(args.inhabit):
+                try:
+                    it, _ = sample_goal(sc, tyV, rng, 1, 4.0, 20,
+                                        tries=400)
+                    print(f'      inhabitant: {to_str(it)}')
+                except RuntimeError:
+                    print('      inhabitant: (none found)')
+                    break
+        shown += 1
+
+
+if __name__ == '__main__':
+    main()
