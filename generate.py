@@ -11,7 +11,16 @@ goals are exactly as slow as they deserve to be. At a universe goal the
 sampler emits *types*, including fresh data declarations -- datatype
 declarations are terms, so the MDL prior extends to them.
 
-    --enumerate N   first N inhabitants in order of description length
+Eliminations carry real dependent motives. Candidate motives are
+synthesized by abstracting occurrences of the scrutinee and its indices
+out of the goal (the classic generalize-then-induct move; the only
+information is the occurrence subset, so these are charged one node),
+and at larger sizes arbitrary motives are enumerated at the motive type
+and charged their full size. Enumeration is therefore genuine proof
+enumeration: sym and trans are discovered from bare goals, and
+induction proofs are found with their motives synthesized.
+
+    --enumerate N   first N inhabitants in description-length order
     --samples N     random inhabitants under a geometric DL prior
     --goal U0 --samples K --inhabit J   sample types, then inhabit them
 
@@ -53,10 +62,19 @@ class Scope:
         self.ctx = ctx
         self.env = env
         self.names = names
+        self._sig = None
 
     @property
     def l(self):
         return len(self.names)
+
+    @property
+    def sig(self):
+        if self._sig is None:
+            self._sig = tuple(
+                (nm, to_str(quote(tv, self.l, self.names)))
+                for nm, tv in self.vars)
+        return self._sig
 
     def bind(self, nm, tv):
         v = vvar(self.l)
@@ -89,30 +107,109 @@ def goal_level(sc, goal):
         return 0
 
 
-def const_motive(sc, goal, n_indices):
-    """A constant motive (term and value) ignoring indices and target."""
-    mt = quote(goal, sc.l, sc.names)
-    for j in range(n_indices + 1):
-        mt = ('lam', f'_m{j}', mt)
+# ---------------------------------------------------------------------------
+# Motive synthesis. A motive candidate is the goal with some subset of
+# {occurrences of each index value, occurrences of the scrutinee}
+# abstracted; the empty subset is the constant motive. The subset is the
+# only information (the rest is the goal, already paid for), so these
+# candidates are charged one node.
+# ---------------------------------------------------------------------------
 
-    def constv(k):
-        if k == 0:
-            return goal
-        return ('VLam', '_', lambda _v, k=k: constv(k - 1))
+def replace_sub(t, pairs):
+    for s, nm in pairs:
+        if t == s:
+            return ('var', nm)
+    tag = t[0]
+    if tag in ('var', 'u'):
+        return t
+    if tag == 'pi':
+        return ('pi', t[1], replace_sub(t[2], pairs),
+                replace_sub(t[3], pairs))
+    if tag == 'lam':
+        return ('lam', t[1], replace_sub(t[2], pairs))
+    if tag == 'app':
+        return ('app', replace_sub(t[1], pairs), replace_sub(t[2], pairs))
+    if tag in ('con', 'con*'):
+        return (tag, t[1], [replace_sub(a, pairs) for a in t[2]]) + t[3:]
+    if tag == 'elim':
+        return ('elim', t[1], replace_sub(t[2], pairs),
+                replace_sub(t[3], pairs),
+                {k: replace_sub(c, pairs) for k, c in t[4].items()})
+    return t  # mu: leave declarations alone
 
-    # constv must absorb n_indices + 1 arguments then yield the goal
-    def pv(k=n_indices + 1):
-        return constv(k)
 
-    return mt, pv()
+def abstraction_motives(sc, goal, scrut_nm, idxvals):
+    """All goal-abstraction motives, constant motive first, full
+    abstraction last. Unsound subsets are filtered by the caller's
+    typecheck."""
+    gq = quote(goal, sc.l, sc.names)
+    slots = [(quote(iv, sc.l, sc.names), f'i{sc.l}.{j}')
+             for j, iv in enumerate(idxvals)]
+    slots.append((('var', scrut_nm), f'x{sc.l}.s'))
+    out, seen = [], set()
+    for mask in range(1 << len(slots)):
+        pairs = [slots[j] for j in range(len(slots)) if mask >> j & 1]
+        pairs.sort(key=lambda p: -count_nodes(p[0]))
+        mt = replace_sub(gq, pairs) if pairs else gq
+        for j in range(len(slots) - 1, -1, -1):
+            mt = ('lam', slots[j][1], mt)
+        key = to_str(mt)
+        if key not in seen:
+            seen.add(key)
+            out.append(mt)
+    return out
+
+
+def motive_type_v(d, denv, selfB, glev):
+    def mk(i, e, acc):
+        if i == len(d['indices']):
+            return ('VPi', 'x', vapps(selfB, acc), lambda _v: ('VU', glev))
+        nm, T = d['indices'][i]
+        return ('VPi', nm, eval_(T, e),
+                lambda v, i=i, e=e, nm=nm, acc=acc:
+                    mk(i + 1, {**e, nm: v}, acc + [v]))
+
+    return mk(0, dict(denv), [])
+
+
+def try_motive(sc, mt, mTy, idx, scrutV, goal):
+    """Check a motive term; return its value if it fits the goal."""
+    try:
+        emt = check(sc.ctx, sc.env, sc.l, mt, mTy)
+        Pv = eval_(emt, sc.env)
+        if safe_conv(vapps(Pv, list(idx) + [scrutV]), goal, sc.l):
+            return Pv
+    except (TypeErr, OutOfFuel):
+        pass
+    return None
 
 
 # ---------------------------------------------------------------------------
 # Enumeration: all inhabitants of exactly `size` nodes, smallest first at
-# the caller. Every emitted candidate is re-checked at the root.
+# the caller. Results are memoized per (goal, size, scope signature);
+# every emitted candidate is re-checked at the root.
 # ---------------------------------------------------------------------------
 
+ENUM_CACHE = {}
+
+
 def enum_at(sc, goal, size):
+    try:
+        key = (to_str(quote(goal, sc.l, sc.names)), size, sc.sig)
+    except (TypeErr, OutOfFuel):
+        key = None
+    if key is not None and key in ENUM_CACHE:
+        yield from ENUM_CACHE[key]
+        return
+    out = []
+    for t in _enum_at(sc, goal, size):
+        out.append(t)
+        yield t
+    if key is not None:
+        ENUM_CACHE[key] = out
+
+
+def _enum_at(sc, goal, size):
     if size < 1:
         return
     if size == 1:
@@ -128,7 +225,6 @@ def enum_at(sc, goal, size):
             yield ('lam', x, b)
     if is_data(goal):
         yield from enum_cons(sc, goal, size)
-        yield from enum_elims(sc, goal, size)
     if goal[0] == 'VU' and size >= 3:
         for ds in range(1, size - 1):
             for dA in enum_at(sc, goal, ds):
@@ -141,6 +237,7 @@ def enum_at(sc, goal, size):
                 for dB in enum_at(sc2, goal, size - 1 - ds):
                     yield ('pi', x, dA, dB)
     yield from enum_spines(sc, goal, size)
+    yield from enum_elims(sc, goal, size)
 
 
 def enum_cons(sc, goal, size):
@@ -185,9 +282,30 @@ def enum_cons(sc, goal, size):
             yield from go(0, dict(denv), [], 0)
 
 
+def head_compatible(headty, goal, l):
+    """Rigid-head prune: skip a spine head whose saturated result can
+    never convert to the goal."""
+    if goal[0] == 'VPi':
+        return True  # partial applications may stop at any Pi
+    tv, k = headty, l + 4096
+    try:
+        while tv[0] == 'VPi':
+            tv = capply(tv[1], tv[3], vvar(k))
+            k += 1
+    except (TypeErr, OutOfFuel):
+        return True
+    if tv[0] == 'VMu' and goal[0] == 'VMu':
+        return tv[1] is goal[1]
+    if tv[0] == 'VMu' and goal[0] == 'VU':
+        return False
+    if tv[0] == 'VU' and goal[0] == 'VMu':
+        return False
+    return True
+
+
 def enum_spines(sc, goal, size):
     for nm, tv in sc.vars:
-        if tv[0] == 'VPi':
+        if tv[0] == 'VPi' and head_compatible(tv, goal, sc.l):
             yield from spine(sc, ('var', nm), tv, 1, goal, size)
 
 
@@ -210,32 +328,48 @@ def enum_elims(sc, goal, size):
     for nm, tv in sc.vars:
         if not is_data(tv):
             continue
-        d, denv, _idx = mu_parts(tv)
+        d, denv, idx = mu_parts(tv)
         ncons = len(d['cons'])
-        if size < 2 + max(1, ncons):
+        if size < 3 + ncons:
             continue
         glev = goal_level(sc, goal)
-        mt, Pv = const_motive(sc, goal, len(d['indices']))
         selfB = ('VMu', d, denv, ())
-        ctypes = [(tag, case_type(denv, selfB, Pv, tag, fields, res))
-                  for tag, fields, res in d['cons']]
+        mTy = motive_type_v(d, denv, selfB, glev)
+        scrutV = sc.env[nm]
+        cands = [(1, mt) for mt in abstraction_motives(sc, goal, nm, idx)]
+        for msz in range(1, size - 2 - ncons + 1):
+            for mt in enum_at(sc, mTy, msz):
+                cands.append((msz, mt))
+        seen = set()
+        for charge, mt in cands:
+            key = to_str(mt)
+            if key in seen or size - 2 - charge < ncons:
+                continue
+            seen.add(key)
+            Pv = try_motive(sc, mt, mTy, idx, scrutV, goal)
+            if Pv is None:
+                continue
+            try:
+                ctypes = [(tag, case_type(denv, selfB, Pv, tag, fields,
+                                          res))
+                          for tag, fields, res in d['cons']]
+            except (TypeErr, OutOfFuel):
+                continue
 
-        def gocases(i, rem, acc):
-            if i == ncons:
-                if rem == 0:
-                    yield dict(acc)
-                return
-            tag, ct = ctypes[i]
-            hi = rem - (ncons - i - 1)
-            for s_i in range(1, hi + 1):
-                for c in enum_at(sc, ct, s_i):
-                    yield from gocases(i + 1, rem - s_i, acc + [(tag, c)])
+            def gocases(i, rem, acc, ctypes=ctypes):
+                if i == ncons:
+                    if rem == 0:
+                        yield dict(acc)
+                    return
+                tag, ct = ctypes[i]
+                hi = rem - (ncons - i - 1)
+                for s_i in range(1, hi + 1):
+                    for c in enum_at(sc, ct, s_i):
+                        yield from gocases(i + 1, rem - s_i,
+                                           acc + [(tag, c)])
 
-        if ncons == 0:
-            yield ('elim', glev, ('var', nm), mt, {})
-            continue
-        for cs in gocases(0, size - 2, []):
-            yield ('elim', glev, ('var', nm), mt, cs)
+            for cs in gocases(0, size - 2 - charge, []):
+                yield ('elim', glev, ('var', nm), mt, cs)
 
 
 def enumerate_goal(sc, goal, want, max_size):
@@ -308,8 +442,8 @@ def sample_at(sc, goal, budget, rng, depth=0):
         opts.append((('var',), 1.6))
     if is_data(goal):
         opts.append((('con',), 1.5))
-        if budget >= 4 and any(is_data(tv) for _, tv in sc.vars):
-            opts.append((('elim',), 1.0))
+    if budget >= 4 and any(is_data(tv) for _, tv in sc.vars):
+        opts.append((('elim',), 1.0))
     if goal[0] == 'VU':
         if goal[1] >= 1:
             opts.append((('u',), 0.2))
@@ -373,7 +507,10 @@ def sample_kind(sc, goal, budget, rng, depth, kind, match_vars):
                 raise Fail()
         return ('con', tag, args)
     if kind == 'spine':
-        heads = [(nm, tv) for nm, tv in sc.vars if tv[0] == 'VPi']
+        heads = [(nm, tv) for nm, tv in sc.vars
+                 if tv[0] == 'VPi' and head_compatible(tv, goal, sc.l)]
+        if not heads:
+            raise Fail()
         nm, tv = heads[rng.randrange(len(heads))]
         t, used = ('var', nm), 1
         while tv[0] == 'VPi':
@@ -388,11 +525,25 @@ def sample_kind(sc, goal, budget, rng, depth, kind, match_vars):
         return t
     if kind == 'elim':
         scruts = [(nm, tv) for nm, tv in sc.vars if is_data(tv)]
+        if not scruts:
+            raise Fail()
         nm, tv = scruts[rng.randrange(len(scruts))]
-        d, denv, _idx = mu_parts(tv)
+        d, denv, idx = mu_parts(tv)
         glev = goal_level(sc, goal)
-        mt, Pv = const_motive(sc, goal, len(d['indices']))
         selfB = ('VMu', d, denv, ())
+        mTy = motive_type_v(d, denv, selfB, glev)
+        mts = abstraction_motives(sc, goal, nm, idx)
+        ws = [(mt, 0.5 if i == len(mts) - 1 else
+               0.4 if i == 0 else 0.25) for i, mt in enumerate(mts)]
+        Pv, mt = None, None
+        for _ in range(4):
+            cand = weighted(rng, ws)
+            Pv = try_motive(sc, cand, mTy, idx, sc.env[nm], goal)
+            if Pv is not None:
+                mt = cand
+                break
+        if Pv is None:
+            raise Fail()
         cases = {}
         share = max(1, (budget - 2) // max(1, len(d['cons'])))
         for tag, fields, res in d['cons']:
@@ -565,7 +716,7 @@ def main():
         for t, et, size in enumerate_goal(sc, goalV, args.enumerate,
                                           args.max_size):
             obs = observe(sc, et, goalV, args.window)
-            print(f'#{shown:03d} [{count_nodes(t)} nodes]  {to_str(t)}')
+            print(f'#{shown:03d} [DL {size}]  {to_str(t)}')
             if obs:
                 print(f'           {obs}')
             shown += 1

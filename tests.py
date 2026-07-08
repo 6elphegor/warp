@@ -150,6 +150,21 @@ ok('U0 : U1', conv(infer(CTX, ENV, 0, U0)[0], ('VU', 1), 0))
 lev, _ = infer_type(CTX, ENV, 0, pi([('A', U0)], arrow(V('A'), V('A'))))
 ok('pi (A : U0) A -> A lives in U1', lev == 1)
 
+# --- proof enumeration: sym and trans discovered from bare goals --------
+
+from generate import root_scope, parse_goal, enumerate_goal  # noqa: E402
+
+sc = root_scope([])
+for name, goal in [
+        ('sym', '(pi (a Nat) (pi (b Nat) (-> (Id Nat a b) (Id Nat b a))))'),
+        ('trans', '(pi (a Nat) (pi (b Nat) (pi (c Nat) '
+                  '(-> (Id Nat a b) (Id Nat b c) (Id Nat a c)))))')]:
+    _, eg = infer_type(sc.ctx, sc.env, 0, parse_goal(goal))
+    gv = eval_(eg, sc.env)
+    res = list(enumerate_goal(sc, gv, 1, 14))
+    ok(f'enumerator discovers {name}',
+       bool(res) and 'elim' in to_str(res[0][0]))
+
 print(f'{len(PASS)} tests passed')
 for p in PASS:
     print(f'  ok {p}')

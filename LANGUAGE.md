@@ -89,8 +89,11 @@ terms over the fields. That is the entire data mechanism.
 
 One node per construct, including inside data declarations: a datatype
 costs the sum of its parts, so the MDL prior prices type definitions
-and terms with the same ruler. `elim`'s derived constant motives are
-charged one node via the elim itself. There is no literal loophole to
+and terms with the same ruler. An `elim`'s motive is charged one node
+when it is *derived* — synthesized by abstracting occurrences of the
+scrutinee and its indices out of the goal, where the occurrence subset
+is the only information — and its full size when free-form. There is
+no literal loophole to
 close: numerals are constructor trees (unary Nat literally costs n),
 and cheaper numeral representations are datatypes the user can define —
 what was a kernel stipulation in Weft (per-digit literals) is a
@@ -110,6 +113,18 @@ choice read off the goal's head:
   declarations* — types are sampled data, the generality the language
   exists for.
 
+Eliminations carry real dependent motives, so enumeration is genuine
+proof enumeration. Motive candidates come from **goal abstraction** —
+replace occurrences of the scrutinee and its index values in the goal
+by fresh motive variables (the generalize-then-induct move; every
+subset of the abstraction slots is a candidate, unsound ones filtered
+by typechecking) — and, at larger description lengths, from free-form
+enumeration at the motive type. The enumerator *discovers* `sym` and
+`trans` as the textbook J-proofs from bare goals in milliseconds, and
+proves `forall k. add k 0 = k` by induction (with a nested induction
+and a J-rewrite of the induction hypothesis it found on its own) in
+under a second.
+
 Enumeration runs exhaustively in description-length order (the least
 inhabitant of `Sig Nat (\n. Id Nat n 2)` is `(pair 2 refl)`);
 sampling draws under a geometric DL prior with rejection on
@@ -118,7 +133,8 @@ MDL prior conditioned on typeability and feasibility, as in Weft.
 Indexed goals make the constructor choice a unification problem; the
 sampler deliberately stays first-order and rejects mismatches instead —
 tractability where the goal is data, honest search where it is a
-theorem.
+theorem. Spine heads are pruned when their saturated result head can
+never match the goal, and enumeration memoizes per (goal, size, scope).
 
 ## Why this design
 
