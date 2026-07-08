@@ -569,6 +569,13 @@ def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
 # ---------------------------------------------------------------------------
 # Goal expressions: a tiny s-expression surface over prelude names.
 #   (-> A B C)   (pi (x A) B)   (lam (x ...) e)   (f a b)   ints for Nat
+#   (con c e ...)  a constructor of any type in scope
+#   (data Name [((i T) ...)] (c field ... [-> idx ...]) ...)
+#     field ::= (x T) | (x rec idx ...); the optional first group is the
+#     index telescope. Declarations are terms, so they can appear
+#     anywhere in a goal — but note datatypes are generative: write a
+#     declaration once and reuse it via pi-binding if it must appear
+#     twice.
 # ---------------------------------------------------------------------------
 
 CON_SUGAR = {'true', 'false', 'tt', 'zero', 'refl', 'nil'}
@@ -628,6 +635,29 @@ def build(x):
         return b
     if isinstance(h, str) and h == 'suc':
         return ('con', 'suc', [build(x[1])])
+    if h == 'con':
+        return ('con', x[1], [build(a) for a in x[2:]])
+    if h == 'data':
+        name, rest = x[1], x[2:]
+        indices = []
+        if rest and isinstance(rest[0], list) and rest[0] \
+                and isinstance(rest[0][0], list):
+            indices = [(i[0], build(i[1])) for i in rest[0]]
+            rest = rest[1:]
+        cons = []
+        for c in rest:
+            tag, fields, res, arrow = c[0], [], [], False
+            for f in c[1:]:
+                if f == '->':
+                    arrow = True
+                elif arrow:
+                    res.append(build(f))
+                elif isinstance(f, list) and len(f) >= 2 and f[1] == 'rec':
+                    fields.append(('rec', f[0], [build(i) for i in f[2:]]))
+                else:
+                    fields.append(('arg', f[0], build(f[1])))
+            cons.append((tag, fields, res))
+        return ('mu', {'name': name, 'indices': indices, 'cons': cons})
     t = build(h)
     for a in x[1:]:
         t = ('app', t, build(a))
