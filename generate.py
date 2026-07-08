@@ -686,18 +686,22 @@ def observe(sc, et, goal, window):
         g = capply(g[1], g[3], natv(0))
     if not doms or g[0] == 'VPi':
         return None
+    def render(cells):
+        if all(c in ('true', 'false') for c in cells):
+            return ''.join('#' if c == 'true' else '.' for c in cells)
+        return ' '.join(cells)
+
     try:
         fv = eval_(et, sc.env)
         if len(doms) == 1:
-            vals = [to_str(quote(vapp(fv, natv(i)), sc.l, sc.names))
-                    for i in range(window)]
-            return ' '.join(vals)
+            return render([to_str(quote(vapp(fv, natv(i)), sc.l, sc.names))
+                           for i in range(window)])
         rows = []
         for i in range(window):
-            row = [to_str(quote(vapps(fv, [natv(i), natv(j)]),
-                                sc.l, sc.names))
-                   for j in range(window)]
-            rows.append(' '.join(row))
+            rows.append(render(
+                [to_str(quote(vapps(fv, [natv(i), natv(j)]),
+                              sc.l, sc.names))
+                 for j in range(window)]))
         return '\n           '.join(rows)
     except (TypeErr, OutOfFuel, RecursionError):
         return None
@@ -725,6 +729,9 @@ def main():
     ap.add_argument('--max-budget', type=int, default=60)
     ap.add_argument('--tau', type=float, default=10.0)
     ap.add_argument('--window', type=int, default=8)
+    ap.add_argument('--dedup', action='store_true',
+                    help='deduplicate by observed grid (observable goals): '
+                         'enumerate data points, not programs')
     ap.add_argument('--seed', type=int, default=None)
     args = ap.parse_args()
 
@@ -743,13 +750,20 @@ def main():
     shown = 0
 
     if args.enumerate:
-        for t, et, size in enumerate_goal(sc, goalV, args.enumerate,
+        seen_obs = set()
+        for t, et, size in enumerate_goal(sc, goalV, 10 ** 9,
                                           args.max_size):
             obs = observe(sc, et, goalV, args.window)
+            if args.dedup and obs is not None:
+                if obs in seen_obs:
+                    continue
+                seen_obs.add(obs)
             print(f'#{shown:03d} [DL {size}]  {to_str(t)}')
             if obs:
                 print(f'           {obs}')
             shown += 1
+            if shown >= args.enumerate:
+                break
         if not shown:
             print(f'no inhabitants of size <= {args.max_size} found')
         return
