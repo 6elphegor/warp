@@ -27,7 +27,12 @@ induction proofs are found with their motives synthesized.
 Description length is one node per construct (count_nodes in kernel.py);
 numerals are constructor trees and cost what unary costs -- positional
 representations are user-definable datatypes, so representation price
-is a modelling choice, not a kernel stipulation.
+is a modelling choice, not a kernel stipulation. Sharing enters the
+prior through let: a repeated subterm can be bound once and referenced,
+moving the measure from tree size toward program (DAG) size. Generated
+lets are maximal-sharing forms only -- the bound value is a
+non-variable inferable term and the variable is used at least twice --
+so the spellings a let shares with plain enumeration are never emitted.
 """
 
 import argparse
@@ -55,13 +60,18 @@ def safe_conv(a, b, l):
 
 
 class Scope:
-    """Local variables (name, type value) over the prelude globals."""
+    """Local variables (name, type value) over the prelude globals.
+    `defs` are let-bound locals: unlike `bind`, their env entry is a
+    real value, so they must enter the signature by *definition* — two
+    scopes with same-typed lets of different values enumerate
+    differently."""
 
-    def __init__(self, vars_, ctx, env, names):
+    def __init__(self, vars_, ctx, env, names, defs=()):
         self.vars = vars_
         self.ctx = ctx
         self.env = env
         self.names = names
+        self.defs = defs
         self._sig = None
 
     @property
@@ -73,13 +83,22 @@ class Scope:
         if self._sig is None:
             self._sig = tuple(
                 (nm, to_str(quote(tv, self.l, self.names)))
-                for nm, tv in self.vars)
+                for nm, tv in self.vars) + tuple(
+                (nm, to_str(quote(vv, self.l, self.names)))
+                for nm, vv in self.defs)
         return self._sig
 
     def bind(self, nm, tv):
         v = vvar(self.l)
         return Scope(self.vars + [(nm, tv)], {**self.ctx, nm: tv},
-                     {**self.env, nm: v}, self.names + [nm]), v
+                     {**self.env, nm: v}, self.names + [nm],
+                     self.defs), v
+
+    def bind_def(self, nm, tv, vv):
+        """Bind nm transparently to the value vv (no fresh level)."""
+        return Scope(self.vars + [(nm, tv)], {**self.ctx, nm: tv},
+                     {**self.env, nm: vv}, self.names,
+                     self.defs + ((nm, vv),))
 
 
 def root_scope(use):
@@ -129,6 +148,9 @@ def replace_sub(t, pairs):
         return ('lam', t[1], replace_sub(t[2], pairs))
     if tag == 'app':
         return ('app', replace_sub(t[1], pairs), replace_sub(t[2], pairs))
+    if tag == 'let':
+        return ('let', t[1], replace_sub(t[2], pairs),
+                replace_sub(t[3], pairs))
     if tag in ('con', 'con*'):
         return (tag, t[1], [replace_sub(a, pairs) for a in t[2]]) + t[3:]
     if tag == 'elim':
@@ -185,6 +207,56 @@ def try_motive(sc, mt, mTy, idx, scrutV, goal):
 
 
 # ---------------------------------------------------------------------------
+# Sharing: free-occurrence counting for the let production's used->=2
+# discipline (an unused let is dead code; a single-use let is always
+# beaten by inlining, so neither spelling is ever generated).
+# ---------------------------------------------------------------------------
+
+def count_uses(t, x):
+    """Free occurrences of the variable x in t."""
+    tag = t[0]
+    if tag == 'var':
+        return 1 if t[1] == x else 0
+    if tag == 'u':
+        return 0
+    if tag == 'pi':
+        return (count_uses(t[2], x)
+                + (0 if t[1] == x else count_uses(t[3], x)))
+    if tag == 'lam':
+        return 0 if t[1] == x else count_uses(t[2], x)
+    if tag == 'app':
+        return count_uses(t[1], x) + count_uses(t[2], x)
+    if tag == 'let':
+        return (count_uses(t[2], x)
+                + (0 if t[1] == x else count_uses(t[3], x)))
+    if tag in ('con', 'con*'):
+        return sum(count_uses(a, x) for a in t[2])
+    if tag == 'elim':
+        return (count_uses(t[2], x) + count_uses(t[3], x)
+                + sum(count_uses(c, x) for c in t[4].values()))
+    if tag == 'mu':
+        d, n = t[1], 0
+        bound = False
+        for nm, T in d['indices']:
+            if not bound:
+                n += count_uses(T, x)
+            bound = bound or nm == x
+        for _tag, fields, res in d['cons']:
+            b = False
+            for f in fields:
+                if not b:
+                    if f[0] == 'arg':
+                        n += count_uses(f[2], x)
+                    else:
+                        n += sum(count_uses(i, x) for i in f[2])
+                b = b or f[1] == x
+            if not b:
+                n += sum(count_uses(r, x) for r in res)
+        return n
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # Enumeration: all inhabitants of exactly `size` nodes, smallest first at
 # the caller. Results are memoized per (goal, size, scope signature);
 # every emitted candidate is re-checked at the root.
@@ -238,6 +310,7 @@ def _enum_at(sc, goal, size):
                     yield ('pi', x, dA, dB)
     yield from enum_spines(sc, goal, size)
     yield from enum_elims(sc, goal, size)
+    yield from enum_lets(sc, goal, size)
 
 
 def enum_cons(sc, goal, size):
@@ -372,6 +445,53 @@ def enum_elims(sc, goal, size):
                 yield ('elim', glev, ('var', nm), mt, cs)
 
 
+def enum_neutrals(sc, size):
+    """Inferable non-variable terms with their type values: application
+    spines of in-scope functions, including partial applications (a
+    shared partial application is a legitimate binding)."""
+    for nm, tv in sc.vars:
+        if tv[0] == 'VPi':
+            yield from neutral_spine(sc, ('var', nm), tv, 1, size)
+
+
+def neutral_spine(sc, t, tv, used, size):
+    if used == size and t[0] == 'app':
+        yield t, tv
+    if tv[0] != 'VPi':
+        return
+    for asize in range(1, size - used):
+        for a in enum_at(sc, tv[2], asize):
+            try:
+                av = eval_arg(sc, a, tv[2])
+            except (TypeErr, OutOfFuel):
+                continue
+            yield from neutral_spine(sc, ('app', t, a),
+                                     capply(tv[1], tv[3], av),
+                                     used + 1 + asize, size)
+
+
+def enum_lets(sc, goal, size):
+    """('let', x, v, b) in maximal-sharing form only: v is a
+    non-variable inferable term, bound transparently (the body scope
+    carries v's value, so definitional unfolding works during body
+    enumeration), and b must use x at least twice — the spellings a
+    let shares with plain enumeration are never emitted. Smallest v is
+    a 3-node spine and smallest 2-use body is 3 nodes, hence size 7."""
+    if size < 7:
+        return
+    x = f'k{sc.l}.{len(sc.defs)}'
+    for vs in range(3, size - 3):
+        for vt, vT in enum_neutrals(sc, vs):
+            try:
+                vv = eval_arg(sc, vt, vT)
+            except (TypeErr, OutOfFuel):
+                continue
+            sc2 = sc.bind_def(x, vT, vv)
+            for b in enum_at(sc2, goal, size - 1 - vs):
+                if count_uses(b, x) >= 2:
+                    yield ('let', x, vt, b)
+
+
 def enumerate_goal(sc, goal, want, max_size):
     seen, found = set(), 0
     for size in range(1, max_size + 1):
@@ -451,6 +571,8 @@ def sample_at(sc, goal, budget, rng, depth=0):
         opts.append((('data',), 0.9))
     if budget >= 3 and any(tv[0] == 'VPi' for _, tv in sc.vars):
         opts.append((('spine',), 1.2))
+    if budget >= 7 and any(tv[0] == 'VPi' for _, tv in sc.vars):
+        opts.append((('let',), 0.5))
     if not opts:
         raise Fail()
 
@@ -523,6 +645,26 @@ def sample_kind(sc, goal, budget, rng, depth, kind, match_vars):
         if not safe_conv(tv, goal, sc.l):
             raise Fail()
         return t
+    if kind == 'let':
+        heads = [(nm, tv) for nm, tv in sc.vars if tv[0] == 'VPi']
+        if not heads:
+            raise Fail()
+        nm, tv = heads[rng.randrange(len(heads))]
+        t, used = ('var', nm), 1
+        while tv[0] == 'VPi':
+            a = sample_at(sc, tv[2], max(1, (budget - used) // 3),
+                          rng, depth + 1)
+            av = eval_arg(sc, a, tv[2])
+            t = ('app', t, a)
+            used += 1 + count_nodes(a)
+            tv = capply(tv[1], tv[3], av)
+        x = f'k{sc.l}.{len(sc.defs)}'
+        sc2 = sc.bind_def(x, tv, eval_arg(sc, t, tv))
+        b = sample_at(sc2, goal, max(1, budget - 1 - used),
+                      rng, depth + 1)
+        if count_uses(b, x) < 2:
+            raise Fail()  # inlining is never worse: reject the spelling
+        return ('let', x, t, b)
     if kind == 'elim':
         scruts = [(nm, tv) for nm, tv in sc.vars if is_data(tv)]
         if not scruts:
@@ -568,7 +710,8 @@ def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
 
 # ---------------------------------------------------------------------------
 # Goal expressions: a tiny s-expression surface over prelude names.
-#   (-> A B C)   (pi (x A) B)   (lam (x ...) e)   (f a b)   ints for Nat
+#   (-> A B C)   (pi (x A) B)   (lam (x ...) e)   (let (x v) e)
+#   (f a b)   ints for Nat
 #   (con c e ...)  a constructor of any type in scope
 #   (data Name [((i T) ...)] (c field ... [-> idx ...]) ...)
 #     field ::= (x T) | (x rec idx ...); the optional first group is the
@@ -633,6 +776,8 @@ def build(x):
         for p in reversed(x[1]):
             b = ('lam', p, b)
         return b
+    if h == 'let':
+        return ('let', x[1][0], build(x[1][1]), build(x[2]))
     if isinstance(h, str) and h == 'suc':
         return ('con', 'suc', [build(x[1])])
     if h == 'con':

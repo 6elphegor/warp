@@ -33,6 +33,10 @@ def pi(binders, body):
     return body
 
 
+def let_(x, v, b):
+    return ('let', x, v, b)
+
+
 def arrow(*ts):
     body = ts[-1]
     for T in reversed(ts[:-1]):

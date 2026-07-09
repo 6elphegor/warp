@@ -35,6 +35,8 @@ Types are terms; there is no separate type grammar.
         | (pi (x A) B)             dependent function type
         | (lam (x) e)              unannotated; checked against a Pi
         | (e1 e2)                  application
+        | (let (x e1) e2)          transparent local definition: e1 is
+                                   inferred, x is bound to e1's value
         | (mu D)                   a datatype — a first-class term
         | (con c e ...)            constructor application
         | (elim l e P cases)       the generic dependent eliminator;
@@ -79,6 +81,13 @@ terms over the fields. That is the entire data mechanism.
   `U l`; each case abstracts the constructor's fields with an induction
   hypothesis following every recursive field, and returns the motive at
   the constructor's result indices and the rebuilt constructor.
+- `(let (x e1) e2)`: `e1` is inferred (so a bare `lam` or `con` cannot
+  be bound — bound values are spines and other inferable terms) and `x`
+  is bound to `e1`'s **value**, not a fresh neutral. Definitional
+  transparency is therefore free: the body's type may mention `x` and
+  conversion sees through the definition without any delta-unfolding
+  machinery. Evaluation substitutes the value, so `let` never survives
+  readback.
 - Conversion is untyped NbE-value comparison with eta for functions.
   Datatypes are **generative**: a datatype is its declaration's
   identity, so two textually identical `mu`s are distinct types. For a
@@ -99,6 +108,18 @@ and cheaper numeral representations are datatypes the user can define —
 what was a kernel stipulation in Weft (per-digit literals) is a
 theorem about representation choice in Warp.
 
+**Sharing enters the prior through `let`.** A repeated subterm can be
+bound once and referenced by a one-node variable, so the measure moves
+from tree size toward program (DAG) size — closer to
+program-length complexity, where repeated substructure is cheap because
+it can be named. This is the numeral argument again: `let` makes
+sharing a representational option and the prior prefers whichever
+spelling is shortest, rather than the tree spelling being stipulated.
+The corollary is deliberate: deep self-similar terms (iterated doubling
+through nested lets) describe objects of size `2^n` in `O(n)` nodes,
+which is correct under program-length complexity — fuel, not term
+size, guards evaluation.
+
 ## Sampling and enumeration
 
 Any type is a goal. At each goal the productions are a finite syntactic
@@ -112,6 +133,16 @@ choice read off the goal's head:
 - **universe**: base types in scope, Pi types, and *fresh data
   declarations* — types are sampled data, the generality the language
   exists for.
+- **any goal**: `let`, in **maximal-sharing form only** — the bound
+  value is a non-variable inferable term (an application spine, partial
+  applications included) bound transparently, and the body must use the
+  variable at least twice. An unused let is dead code and a single-use
+  let is always beaten by inlining, so the generator never emits a
+  spelling that plain enumeration already covers; what remains is
+  exactly the terms whose cheapest description shares a subterm. The
+  body is enumerated with the definition's *value* in scope (memoized
+  by definition, not just by type), so proofs may exploit the bound
+  term definitionally.
 
 Eliminations carry real dependent motives, so enumeration is genuine
 proof enumeration. Motive candidates come from **goal abstraction** —

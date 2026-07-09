@@ -4,7 +4,7 @@
 from kernel import (check, infer, infer_type, eval_, conv, quote, to_str,
                     count_nodes, TypeErr, set_fuel)
 from prelude import (CTX, ENV, V, ap, lam, pi, arrow, U0, nat, elim,
-                     check_top, eval_top, norm_top)
+                     let_, check_top, eval_top, norm_top)
 
 set_fuel(10 ** 8)
 PASS = []
@@ -38,6 +38,35 @@ ok('mul 3 4 = 12',
 
 ok('not true = false',
    to_str(norm_top(ap('not', ('con', 'true', [])), V('Bool'))) == 'false')
+
+# --- let: transparent local definitions ---------------------------------
+
+ok('let k = add 2 2 in add k k = 8',
+   to_str(norm_top(let_('k', ap('add', nat(2), nat(2)),
+                        ap('add', V('k'), V('k'))), NatT)) == '8')
+
+ok('let costs 1 + value + body',
+   count_nodes(let_('k', nat(2), ap('add', V('k'), V('k'))))
+   == 1 + count_nodes(nat(2)) + count_nodes(ap('add', V('k'), V('k'))))
+
+# transparency: the pair's second field checks at Id Nat k 2, which
+# only holds definitionally because k is bound to its *value* (a
+# neutral binding would leave the endpoints inconvertible)
+ok('let is transparent: refl sees k = add 1 1 = 2',
+   check_top(let_('k', ap('add', nat(1), nat(1)),
+                  ('con', 'pair', [V('k'), ('con', 'refl', [])])),
+             ap('Sig', NatT,
+                lam('n', ap('Id', NatT, V('n'), nat(2))))) is not None)
+
+# let in checking position: the body is a lambda (needs a goal type)
+ok('let body may be a lambda',
+   check_top(let_('k', ap('add', nat(1), nat(2)),
+                  lam('n', ap('add', V('k'), V('n')))),
+             arrow(NatT, NatT)) is not None)
+
+# the bound value must be inferable: a bare constructor is rejected
+rejects('let of a bare constructor rejected (value must be inferable)',
+        let_('k', nat(3), ap('add', V('k'), V('k'))), NatT)
 
 # --- definitional equality inside types: refl proves 2+2=4 -------------
 
@@ -152,7 +181,8 @@ ok('pi (A : U0) A -> A lives in U1', lev == 1)
 
 # --- proof enumeration: sym and trans discovered from bare goals --------
 
-from generate import root_scope, parse_goal, enumerate_goal  # noqa: E402
+from generate import (root_scope, parse_goal, enumerate_goal,  # noqa: E402
+                      enum_lets, count_uses)
 
 sc = root_scope([])
 for name, goal in [
@@ -164,6 +194,20 @@ for name, goal in [
     res = list(enumerate_goal(sc, gv, 1, 14))
     ok(f'enumerator discovers {name}',
        bool(res) and 'elim' in to_str(res[0][0]))
+
+# --- sharing: the let production emits maximal-sharing forms only -------
+
+ok('goal-language let parses and computes',
+   to_str(norm_top(parse_goal('(let (k (add 2 2)) (mul k k))'),
+                   NatT)) == '16')
+
+sc_add = root_scope(['add'])
+lets = list(enum_lets(sc_add, ENV['Nat'], 11))
+ok('enumerator proposes lets', bool(lets))
+ok('bound values are non-variables, bound vars used at least twice',
+   all(t[2][0] != 'var' and count_uses(t[3], t[1]) >= 2 for t in lets))
+ok('an enumerated let typechecks at the root',
+   check_top(lets[0], NatT) is not None)
 
 print(f'{len(PASS)} tests passed')
 for p in PASS:

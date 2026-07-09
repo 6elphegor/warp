@@ -9,6 +9,9 @@ The term language has exactly one binder family and one data mechanism:
     ('pi', x, A, B)                   dependent function type
     ('lam', x, b)                     unannotated; checked against a Pi
     ('app', f, a)
+    ('let', x, v, b)                  transparent local definition: v is
+                                      inferred, x is bound to v's *value*
+                                      (definitional unfolding for free)
     ('mu', desc)                      a datatype, first-class term
     ('con', tag, [args])              constructor application (surface;
                                       elaborates to ('con*', tag, args, kinds))
@@ -98,6 +101,8 @@ def eval_(t, env):
         return ('VLam', t[1], (env, t[2]))
     if tag == 'app':
         return vapp(eval_(t[1], env), eval_(t[2], env))
+    if tag == 'let':
+        return eval_(t[3], {**env, t[1]: eval_(t[2], env)})
     if tag == 'mu':
         return ('VMu', t[1], env, ())
     if tag == 'con*':
@@ -161,6 +166,8 @@ def term_fvs(t):
         return term_fvs(t[2]) - {t[1]}
     if tag == 'app':
         return term_fvs(t[1]) | term_fvs(t[2])
+    if tag == 'let':
+        return term_fvs(t[2]) | (term_fvs(t[3]) - {t[1]})
     if tag in ('con', 'con*'):
         return set().union(set(), *[term_fvs(a) for a in t[2]])
     if tag == 'elim':
@@ -356,6 +363,11 @@ def infer(ctx, env, l, t):
             raise TypeErr('applying a non-function')
         ea = check(ctx, env, l, t[2], fT[2])
         return capply(fT[1], fT[3], eval_(ea, env)), ('app', ef, ea)
+    if tag == 'let':
+        vT, ev = infer(ctx, env, l, t[2])
+        x = t[1]
+        bT, eb = infer({**ctx, x: vT}, {**env, x: eval_(ev, env)}, l, t[3])
+        return bT, ('let', x, ev, eb)
     if tag == 'mu':
         lev, ed = check_desc(ctx, env, l, t[1])
 
@@ -416,6 +428,12 @@ def check(ctx, env, l, t, goal):
             if not conv(eval_(r, fe), g, l):
                 raise TypeErr(f'constructor {t[1]}: result index mismatch')
         return ('con*', t[1], eargs, kinds)
+    if tag == 'let':
+        vT, ev = infer(ctx, env, l, t[2])
+        x = t[1]
+        eb = check({**ctx, x: vT}, {**env, x: eval_(ev, env)}, l,
+                   t[3], goal)
+        return ('let', x, ev, eb)
     T, et = infer(ctx, env, l, t)
     if not conv(T, goal, l):
         raise TypeErr('type mismatch: got '
@@ -545,6 +563,8 @@ def count_nodes(t):
         return 1 + count_nodes(t[2])
     if tag == 'app':
         return 1 + count_nodes(t[1]) + count_nodes(t[2])
+    if tag == 'let':
+        return 1 + count_nodes(t[2]) + count_nodes(t[3])
     if tag in ('con', 'con*'):
         return 1 + sum(count_nodes(a) for a in t[2])
     if tag == 'elim':
@@ -606,6 +626,8 @@ def to_str(t):
             sp.append(t[2])
             t = t[1]
         return '(' + ' '.join(to_str(x) for x in [t] + sp[::-1]) + ')'
+    if tag == 'let':
+        return f'(let ({t[1]} {to_str(t[2])}) {to_str(t[3])})'
     if tag in ('con', 'con*'):
         n = as_nat(t)
         if n is not None:
