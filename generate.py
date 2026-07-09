@@ -717,7 +717,7 @@ def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
 #     field ::= (x T) | (x rec idx ...); the optional first group is the
 #     index telescope. Declarations are terms, so they can appear
 #     anywhere in a goal — but note datatypes are generative: write a
-#     declaration once and reuse it via pi-binding if it must appear
+#     declaration once and reuse it via let-binding if it must appear
 #     twice.
 # ---------------------------------------------------------------------------
 
