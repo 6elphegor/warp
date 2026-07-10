@@ -404,7 +404,9 @@ def check(ctx, env, l, t, goal):
         eb = check({**ctx, x: goal[2]}, {**env, x: xv}, l + 1, t[2],
                    capply(goal[1], goal[3], xv))
         return ('lam', x, eb)
-    if tag == 'con':
+    if tag in ('con', 'con*'):
+        # con* is accepted so elaborated terms re-check (elaboration is
+        # idempotent); the field kinds are simply rederived.
         d, denv, idx = mu_parts(goal)
         for ctag, fields, res in d['cons']:
             if ctag == t[1]:

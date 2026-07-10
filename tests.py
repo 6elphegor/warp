@@ -209,6 +209,49 @@ ok('bound values are non-variables, bound vars used at least twice',
 ok('an enumerated let typechecks at the root',
    check_top(lets[0], NatT) is not None)
 
+# --- goal-local datatypes: registration preserves identity --------------
+# Generative descs quote to structural copies unless registered, so
+# without registration the enumerator can never synthesize a motive
+# targeting a goal-local datatype (elim *into* it is unreachable).
+
+from generate import register_local_data, sample_desc  # noqa: E402
+import random  # noqa: E402
+
+sc_loc = root_scope([])
+_, eg = infer_type(sc_loc.ctx, sc_loc.env, 0, parse_goal(
+    '(let (D (data Dir (north) (south) (east))) (-> D D))'))
+register_local_data(eg, sc_loc)
+gv = eval_(eg, sc_loc.env)
+ok('registered local datatype quotes by its let name',
+   '(-> D D)' == to_str(quote(gv, 0)))
+res = [to_str(t) for t, _, _ in enumerate_goal(sc_loc, gv, 6, 8)]
+ok('enumerator eliminates into a goal-local datatype',
+   any('elim' in r for r in res))
+
+sc_v = root_scope([])
+_, egv = infer_type(sc_v.ctx, sc_v.env, 0, parse_goal(
+    '(let (V (data VN ((n Nat)) (nil -> 0) '
+    '(cons (k Nat) (x Nat) (xs rec k) -> (suc k)))) (-> (V 1) (V 1)))'))
+ok('elaboration is idempotent (con* result indices re-check)',
+   infer(sc_v.ctx, sc_v.env, 0, egv[2]) is not None)
+register_local_data(egv, sc_v)
+gvv = eval_(egv, sc_v.env)
+ok('indexed local family round-trips readback',
+   conv(eval_(check(sc_v.ctx, sc_v.env, 0, quote(gvv, 0), ('VU', 0)),
+              sc_v.env), gvv, 0))
+ok('indexed local family still enumerates',
+   bool(list(enumerate_goal(sc_v, gvv, 2, 6))))
+
+# the sampler's invented types get the same treatment (--inhabit path)
+sc_s = root_scope(['Nat', 'Bool'])
+_, edt = infer_type(sc_s.ctx, sc_s.env, 0,
+                    sample_desc(sc_s, random.Random(0)))
+register_local_data(edt, sc_s)
+dv = eval_(edt, sc_s.env)
+ok('sampled datatype survives a readback round-trip',
+   conv(eval_(check(sc_s.ctx, sc_s.env, 0, quote(dv, 0), ('VU', 0)),
+              sc_s.env), dv, 0))
+
 print(f'{len(PASS)} tests passed')
 for p in PASS:
     print(f'  ok {p}')

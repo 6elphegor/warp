@@ -39,9 +39,10 @@ import argparse
 import random
 import sys
 
-from kernel import (check, infer_type, eval_, vapp, vapps, capply, conv,
-                    quote, to_str, count_nodes, case_type, mu_parts,
-                    vvar, TypeErr, OutOfFuel, set_fuel)
+from kernel import (check, infer, infer_type, eval_, vapp, vapps, capply,
+                    conv, quote, to_str, count_nodes, case_type, mu_parts,
+                    vvar, TypeErr, OutOfFuel, set_fuel,
+                    register_data, DATA_REGISTRY, desc_fvs)
 import prelude
 from prelude import nat
 
@@ -105,6 +106,67 @@ def root_scope(use):
     ctx, env = dict(prelude.CTX), dict(prelude.ENV)
     vars_ = [(nm, prelude.CTX[nm]) for nm in use]
     return Scope(vars_, ctx, env, [])
+
+
+# ---------------------------------------------------------------------------
+# Goal-local datatypes. Datatypes are generative and readback of an
+# unregistered desc is a structural copy — a *different* type once
+# re-elaborated — so motive synthesis, which round-trips the goal through
+# quote/eval, could never target a datatype declared in the goal itself.
+# Hoisting each desc to a root-scope name and registering it makes
+# readback identity-preserving, exactly as the prelude does for its own
+# types. Only descs closed over the root scope can be hoisted; the rest
+# are skipped and simply keep the old behavior (no eliminations into
+# them). Hoisted names enter ctx/env for checking and printing but not
+# sc.vars, so they never become generator productions.
+# ---------------------------------------------------------------------------
+
+def hoist_desc(sc, d, hint=None):
+    if id(d) in DATA_REGISTRY or not desc_fvs(d) <= sc.env.keys():
+        return
+    nm = hint or d.get('name') or 'T'
+    while nm in sc.ctx:
+        nm += "'"
+    try:
+        T, _ = infer(sc.ctx, sc.env, sc.l, ('mu', d))
+    except (TypeErr, OutOfFuel):
+        return
+    sc.ctx[nm] = T
+    sc.env[nm] = eval_(('mu', d), sc.env)
+    register_data(d, nm, [])
+
+
+def register_local_data(t, sc, hint=None):
+    """Hoist every data declaration in the elaborated term t, walking in
+    binding order so a desc may reference earlier let-bound ones."""
+    if not isinstance(t, tuple):
+        return
+    tag = t[0]
+    if tag == 'let' and isinstance(t[2], tuple) and t[2][0] == 'mu':
+        register_local_data(t[2], sc, hint=t[1])
+        register_local_data(t[3], sc)
+        return
+    if tag == 'mu':
+        hoist_desc(sc, t[1], hint)
+        d = t[1]
+        for _nm, T in d['indices']:
+            register_local_data(T, sc)
+        for _tag, fields, res in d['cons']:
+            for f in fields:
+                for s in (f[2] if f[0] == 'rec' else [f[2]]):
+                    register_local_data(s, sc)
+            for r in res:
+                register_local_data(r, sc)
+        return
+    for sub in t[1:]:
+        if isinstance(sub, tuple):
+            register_local_data(sub, sc)
+        elif isinstance(sub, list):
+            for s in sub:
+                register_local_data(s, sc)
+        elif isinstance(sub, dict):
+            for s in sub.values():
+                register_local_data(s, sc)
 
 
 def eval_arg(sc, a, tv):
@@ -900,6 +962,7 @@ def main():
     sc = root_scope(use)
     goalT = parse_goal(args.goal)
     _, egoal = infer_type(sc.ctx, sc.env, 0, goalT)
+    register_local_data(egoal, sc)
     goalV = eval_(egoal, sc.env)
     print(f'goal: {to_str(egoal)}   '
           f'(exposed: {", ".join(use) if use else "nothing"})')
@@ -939,6 +1002,7 @@ def main():
         if obs:
             print(f'           {obs}')
         if args.inhabit and goalV[0] == 'VU':
+            register_local_data(et, sc)
             tyV = eval_(et, sc.env)
             for k in range(args.inhabit):
                 try:
