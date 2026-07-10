@@ -1,0 +1,328 @@
+<script>
+(function () {
+'use strict';
+
+/* ---------- quiz wiring ---------- */
+document.querySelectorAll('.quiz').forEach(function (quiz) {
+  var answer = parseInt(quiz.getAttribute('data-answer'), 10);
+  var opts = quiz.querySelectorAll('.opt');
+  opts.forEach(function (btn, i) {
+    btn.addEventListener('click', function () {
+      if (quiz.classList.contains('answered')) return;
+      quiz.classList.add('answered');
+      if (i === answer) { btn.classList.add('right'); }
+      else { btn.classList.add('wrong'); opts[answer].classList.add('right'); }
+      opts.forEach(function (b) { b.disabled = true; });
+    });
+  });
+});
+
+/* ---------- data: the first 100 (type, program) pairs, real output ---------- */
+var BIGSIGMA = __BIGSIGMA_JSON__;
+
+/* ---------- hero loom ticker ---------- */
+var loomRows = document.getElementById('loom-rows');
+var loomTimer = null;
+var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function loomLine(r, i) {
+  var idx = ('' + i).padStart(3, '0');
+  return '<div class="row"><span class="idx">#' + idx + '</span> ' +
+    '<span class="dl">[DL ' + r.dl + ']</span>  (mk <span class="ty">' +
+    esc(r.type) + '</span> ' + esc(r.term) + ')</div>';
+}
+function runLoom() {
+  if (loomTimer) clearInterval(loomTimer);
+  var N = 60, WIN = 10, i = 0;
+  if (reduced) {
+    loomRows.innerHTML = BIGSIGMA.slice(0, WIN).map(loomLine).join('');
+    return;
+  }
+  loomRows.innerHTML = '';
+  loomTimer = setInterval(function () {
+    if (i >= N || i >= BIGSIGMA.length) { clearInterval(loomTimer); return; }
+    var start = Math.max(0, i - WIN + 1);
+    var html = '';
+    for (var j = start; j <= i; j++) html += loomLine(BIGSIGMA[j], j);
+    loomRows.innerHTML = html;
+    i++;
+  }, 300);
+}
+document.getElementById('loom-replay').addEventListener('click', runLoom);
+runLoom();
+
+/* ---------- chapter 6: elim stepper ---------- */
+var FRAMES = [
+  { hi: '(add 2 3)',
+    txt: '(add 2 3)\n\nwhere  add = (lam (m n) (elim m (lam (_) Nat)\n' +
+         '                          (zero => n)\n' +
+         '                          (suc  => (lam (k ih) (suc ih)))))\n\n' +
+         'Both arguments applied; the eliminator meets m = 2 = (suc (suc zero)).' },
+  { hi: 'elim (suc 1)',
+    txt: '(elim (suc 1) P (zero => 3) (suc => (lam (k ih) (suc ih))))\n\n' +
+         'The scrutinee is a suc — select the suc case.\n' +
+         'It receives the field k = 1 AND the recursive result\n' +
+         'ih = (elim 1 P …), computed for free by the eliminator.' },
+  { hi: 'suc (elim 1 …)',
+    txt: '(suc (elim 1 P (zero => 3) (suc => …)))\n\n' +
+         'The case body (suc ih) placed one suc around the\n' +
+         'recursive elimination. Recursion happened without any\n' +
+         'function calling itself — the eliminator supplies it.' },
+  { hi: 'suc (suc (elim 0 …))',
+    txt: '(suc (suc (elim 0 P (zero => 3) (suc => …))))\n\n' +
+         'Same move again: 1 = (suc zero), the suc case fires,\n' +
+         'one more suc appears. The scrutinee is now zero —\n' +
+         'structurally smaller every step. This is why it must halt.' },
+  { hi: 'zero => 3',
+    txt: '(suc (suc 3))\n\n' +
+         'The zero case returns n = 3 outright.\n' +
+         'No recursion left; the tower of sucs is the answer taking shape.' },
+  { hi: '5',
+    txt: '5\n\n(suc (suc 3)) IS the numeral 5 — numerals are constructor\n' +
+         'trees (Chapter 5). Four elimination steps, each on a smaller\n' +
+         'tree: termination by construction, observed.' }
+];
+var stepI = 0;
+var stepView = document.getElementById('stepper-view');
+var stepCount = document.getElementById('step-count');
+function renderStep() {
+  var f = FRAMES[stepI];
+  stepView.innerHTML = '<span class="hot">' + esc(f.hi) + '</span>\n\n' + esc(f.txt);
+  stepCount.textContent = 'step ' + stepI + ' of ' + (FRAMES.length - 1);
+  document.getElementById('step-prev').disabled = stepI === 0;
+  document.getElementById('step-next').disabled = stepI === FRAMES.length - 1;
+}
+document.getElementById('step-prev').addEventListener('click', function () { if (stepI > 0) { stepI--; renderStep(); } });
+document.getElementById('step-next').addEventListener('click', function () { if (stepI < FRAMES.length - 1) { stepI++; renderStep(); } });
+renderStep();
+
+/* ---------- chapter 10: DL counter (a port of kernel.py count_nodes) ---------- */
+function tokenize(src) {
+  return src.replace(/\(/g, ' ( ').replace(/\)/g, ' ) ').trim().split(/\s+/);
+}
+function parseSexp(toks, pos) {
+  if (pos.i >= toks.length) throw new Error('unexpected end of input');
+  var t = toks[pos.i++];
+  if (t === '(') {
+    var xs = [];
+    while (pos.i < toks.length && toks[pos.i] !== ')') xs.push(parseSexp(toks, pos));
+    if (toks[pos.i] !== ')') throw new Error('missing )');
+    pos.i++;
+    return xs;
+  }
+  if (t === ')') throw new Error('unexpected )');
+  return t;
+}
+/* prelude constructor names printed bare in enumerator output:
+   count as constructor applications (1 + fields), not app spines */
+var PRELUDE_CONS = { pair: 1, cons: 1, fz: 1, fs: 1 };
+function dlCount(x) {
+  if (typeof x === 'string') {
+    if (/^-?\d+$/.test(x)) {
+      var n = parseInt(x, 10);
+      if (n < 0) throw new Error('negative numeral');
+      return n + 1;                    // n sucs + zero
+    }
+    return 1;                          // variable, universe, or constructor sugar
+  }
+  if (!x.length) throw new Error('empty form');
+  var h = x[0];
+  if (typeof h === 'string' && PRELUDE_CONS[h]) {
+    var sc = 1;
+    for (var ci = 1; ci < x.length; ci++) sc += dlCount(x[ci]);
+    return sc;
+  }
+  if (h === '->') {
+    var s = x.length - 2;              // (k args => k-1 pi nodes)
+    for (var i = 1; i < x.length; i++) s += dlCount(x[i]);
+    return s;
+  }
+  if (h === 'pi')  return 1 + dlCount(x[1][1]) + dlCount(x[2]);
+  if (h === 'lam') return x[1].length + dlCount(x[2]);
+  if (h === 'let') return 1 + dlCount(x[1][1]) + dlCount(x[2]);
+  if (h === 'suc') return 1 + dlCount(x[1]);
+  if (h === 'con') { var s2 = 1; for (var j = 2; j < x.length; j++) s2 += dlCount(x[j]); return s2; }
+  if (h === 'elim') {
+    var s3 = 1 + dlCount(x[1]) + dlCount(x[2]);
+    for (var k = 3; k < x.length; k++) {
+      var c = x[k];                    // (tag => body)
+      if (c.length >= 3 && c[1] === '=>') s3 += dlCount(c[2]);
+      else throw new Error('elim case must look like (tag => body)');
+    }
+    return s3;
+  }
+  if (h === 'data') {
+    var s4 = 1, rest = x.slice(2);
+    if (rest.length && Array.isArray(rest[0]) && rest[0].length && Array.isArray(rest[0][0])) {
+      rest[0].forEach(function (ix) { s4 += 1 + dlCount(ix[1]); });
+      rest = rest.slice(1);
+    }
+    rest.forEach(function (con) {
+      s4 += 1;
+      var arrow = false;
+      for (var f = 1; f < con.length; f++) {
+        var fld = con[f];
+        if (fld === '->') { arrow = true; continue; }
+        if (arrow) { s4 += dlCount(fld); continue; }              // result index
+        if (Array.isArray(fld) && fld[1] === 'rec') {              // (x rec idx…)
+          s4 += 1;
+          for (var g = 2; g < fld.length; g++) s4 += dlCount(fld[g]);
+        } else {
+          s4 += 1 + dlCount(fld[1]);                               // (x T)
+        }
+      }
+    });
+    return s4;
+  }
+  // application spine: one app node per argument
+  var s5 = dlCount(h) + (x.length - 1);
+  for (var a = 1; a < x.length; a++) s5 += dlCount(x[a]);
+  return s5;
+}
+function runDL() {
+  var src = document.getElementById('dl-input').value;
+  var out = document.getElementById('dl-out');
+  try {
+    var toks = tokenize(src);
+    var pos = { i: 0 };
+    var x = parseSexp(toks, pos);
+    if (pos.i !== toks.length) throw new Error('trailing input');
+    var n = dlCount(x);
+    var notes = [];
+    if (/\d/.test(src)) notes.push('numerals expand: the literal n costs n+1 nodes');
+    if (/\belim\b/.test(src)) notes.push('full node count; enumerator DLs may be lower — a goal-derived motive is charged 1 node (Ch. 12)');
+    var note = notes.length ? '\n(' + notes.join('; ') + ')' : '';
+    out.innerHTML = esc(src) + '\n<span class="dl">DL = ' + n + ' node' + (n === 1 ? '' : 's') + '</span>' + esc(note);
+  } catch (e) {
+    out.innerHTML = '<span class="hot">parse error:</span> ' + esc(e.message);
+  }
+}
+document.getElementById('dl-go').addEventListener('click', runDL);
+document.getElementById('dl-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') runDL(); });
+document.querySelectorAll('.dl-preset').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.getElementById('dl-input').value = b.textContent;
+    runDL();
+  });
+});
+runDL();
+
+/* ---------- chapter 11: enumeration explorer ---------- */
+var RUNS = [
+{ label: '(-> Nat Nat) — functions, tabulated', cmd: "--goal '(-> Nat Nat)' --enumerate 8 --use ''",
+out: "#000 [DL 2]  (lam (x0) x0)\n           0 1 2 3 4 5 6 7\n#001 [DL 2]  (lam (x0) 0)\n           0 0 0 0 0 0 0 0\n#002 [DL 3]  (lam (x0) (suc x0))\n           1 2 3 4 5 6 7 8\n#003 [DL 3]  (lam (x0) 1)\n           1 1 1 1 1 1 1 1\n#004 [DL 4]  (lam (x0) (suc (suc x0)))\n           2 3 4 5 6 7 8 9\n#005 [DL 4]  (lam (x0) 2)\n           2 2 2 2 2 2 2 2\n#006 [DL 5]  (lam (x0) (suc (suc (suc x0))))\n           3 4 5 6 7 8 9 10\n#007 [DL 5]  (lam (x0) 3)\n           3 3 3 3 3 3 3 3" },
+{ label: '(-> Bool Bool) — all sixteen spellings begin', cmd: "--goal '(-> Bool Bool)' --enumerate 8 --use ''",
+out: "#000 [DL 2]  (lam (x0) x0)\n#001 [DL 2]  (lam (x0) true)\n#002 [DL 2]  (lam (x0) false)\n#003 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => x0) (true => x0)))\n#004 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => true) (true => x0)))\n#005 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => false) (true => x0)))\n#006 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => x0) (true => true)))\n#007 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => true) (true => true)))" },
+{ label: '(List Bool) — data in DL order', cmd: "--goal '(List Bool)' --enumerate 6 --use ''",
+out: "#000 [DL 1]  nil\n#001 [DL 3]  (cons true nil)\n#002 [DL 3]  (cons false nil)\n#003 [DL 5]  (cons true (cons true nil))\n#004 [DL 5]  (cons true (cons false nil))\n#005 [DL 5]  (cons false (cons true nil))" },
+{ label: '(Fin 3) — exactly three inhabitants, ever', cmd: "--goal '(Fin 3)' --enumerate 3 --use ''",
+out: "#000 [DL 4]  (fz 2)\n#001 [DL 7]  (fs 2 (fz 1))\n#002 [DL 9]  (fs 2 (fs 1 (fz 0)))" },
+{ label: '(pi (n Nat) (Fin (suc n))) — a dependent function', cmd: "--goal '(pi (n Nat) (Fin (suc n)))' --enumerate 2 --use ''",
+out: "#000 [DL 3]  (lam (x0) (fz x0))\n           (fz 0) (fz 1) (fz 2) (fz 3) (fz 4) (fz 5) (fz 6) (fz 7)\n#001 [DL 9]  (lam (x0) (elim x0 (lam (x1.s) (Fin (suc x0))) (suc => (lam (x1 x2) x2)) (zero => (fz x0))))\n           (fz 0) (fz 1) (fz 2) (fz 3) (fz 4) (fz 5) (fz 6) (fz 7)" },
+{ label: 'Sig witness — solve for “n such that n = 2”', cmd: "--goal '(Sig Nat (lam (n) (Id Nat n 2)))' --enumerate 1 --use ''",
+out: "#000 [DL 5]  (pair 2 refl)" },
+{ label: 'refl by computation — add 2 2 = 4', cmd: "--goal '(Id Nat (add 2 2) 4)' --enumerate 1 --use ''",
+out: "#000 [DL 1]  refl" },
+{ label: 'sym — a theorem, discovered', cmd: "--goal '(pi (a Nat) (pi (b Nat) (-> (Id Nat a b) (Id Nat b a))))' --enumerate 1 --use ''",
+out: "#000 [DL 7]  (lam (x0 x1 x2) (elim x2 (lam (i3.0 x3.s) (Id Nat i3.0 x0)) (refl => refl)))" },
+{ label: 'trans — two equations chained', cmd: "--goal '(pi (a Nat) (pi (b Nat) (pi (c Nat) (-> (Id Nat a b) (Id Nat b c) (Id Nat a c)))))' --enumerate 1 --use '' --max-size 12",
+out: "#000 [DL 9]  (lam (x0 x1 x2 x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat x0 i5.0)) (refl => x3)))" },
+{ label: 'add k 0 = k — a proof needing induction', cmd: "--goal '(pi (k Nat) (Id Nat (add k 0) k))' --enumerate 1 --use 'Nat' --max-size 26",
+out: "#000 [DL 17]  (lam (x0) (elim x0 (lam (x1.s) (Id Nat (elim x1.s (lam (%1) Nat) (suc => (lam (%1 %2) (suc %2))) (zero => 0)) x1.s)) (suc => (lam (x1 x2) (elim x1 (lam (x3.s) (Id Nat (suc (elim x3.s (lam (%3) Nat) (suc => (lam (%3 %4) (suc %4))) (zero => 0))) (suc x3.s))) (suc => (lam (x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat (suc (suc (elim x3 (lam (%5) Nat) (suc => (lam (%5 %6) (suc %6))) (zero => 0)))) (suc i5.0))) (refl => refl)))) (zero => refl)))) (zero => refl)))\n           refl refl refl refl refl refl refl refl" },
+{ label: 'U0 — enumerate the types themselves', cmd: "--goal 'U0' --enumerate 15",
+out: "goal: U0   (exposed: add, mul, Nat, Bool)\n#000 [DL 1]  Nat\n#001 [DL 1]  Bool\n#002 [DL 3]  (-> Nat Nat)\n#003 [DL 3]  (-> Nat Bool)\n#004 [DL 3]  (-> Bool Nat)\n#005 [DL 3]  (-> Bool Bool)\n#006 [DL 5]  (-> Nat (-> Nat Nat))\n#007 [DL 5]  (-> Nat (-> Nat Bool))\n#008 [DL 5]  (-> Nat (-> Bool Nat))\n#009 [DL 5]  (-> Nat (-> Bool Bool))\n#010 [DL 5]  (-> Bool (-> Nat Nat))\n#011 [DL 5]  (-> Bool (-> Nat Bool))\n#012 [DL 5]  (-> Bool (-> Bool Nat))\n#013 [DL 5]  (-> Bool (-> Bool Bool))\n#014 [DL 5]  (-> (-> Nat Nat) Nat)" },
+{ label: 'U1 — one level up, U0 is the least large type', cmd: "--goal 'U1' --enumerate 6",
+out: "#000 [DL 1]  U0\n#001 [DL 3]  (-> U0 U0)\n#002 [DL 5]  (-> U0 (-> U0 U0))\n#003 [DL 5]  (-> (-> U0 U0) U0)\n#004 [DL 7]  (-> U0 (-> U0 (-> U0 U0)))\n#005 [DL 7]  (-> U0 (-> (-> U0 U0) U0))" },
+{ label: 'inline data — functions out of a fresh Color', cmd: "--goal '(-> (data Color (red) (green) (blue)) Bool)' --enumerate 3 --use 'Bool'",
+out: "#000 [DL 2]  (lam (x0) true)\n#001 [DL 2]  (lam (x0) false)\n#002 [DL 7]  (lam (x0) (elim x0 (lam (x1.s) Bool) (blue => true) (green => true) (red => true)))" },
+{ label: '(-> Empty Bool) — ex falso, discovered', cmd: "--goal '(-> Empty Bool)' --enumerate 3 --use ''",
+out: "#000 [DL 2]  (lam (x0) true)\n#001 [DL 2]  (lam (x0) false)\n#002 [DL 4]  (lam (x0) (elim x0 (lam (x1.s) Bool) ))" },
+{ label: 'Empty — consistency, observed', cmd: "--goal 'Empty' --enumerate 1 --max-size 9 --use ''",
+out: "no inhabitants of size <= 9 found" }
+];
+var expSel = document.getElementById('exp-select');
+var expOut = document.getElementById('exp-out');
+RUNS.forEach(function (r, i) {
+  var o = document.createElement('option');
+  o.value = i; o.textContent = r.label;
+  expSel.appendChild(o);
+});
+function renderRun() {
+  var r = RUNS[expSel.value];
+  expOut.innerHTML = '<span class="cmd">$ python3 generate.py ' + esc(r.cmd) + '</span>\n' +
+    esc(r.out).replace(/#(\d+)/g, '<span class="dim">#$1</span>')
+              .replace(/\[DL (\d+)\]/g, '<span class="dl">[DL $1]</span>');
+}
+expSel.addEventListener('change', renderRun);
+renderRun();
+
+/* ---------- chapter 14: program-space browser ---------- */
+var brType = document.getElementById('br-type');
+var brSearch = document.getElementById('br-search');
+var brBody = document.querySelector('#br-table tbody');
+var brCount = document.getElementById('br-count');
+var seen = [];
+BIGSIGMA.forEach(function (r) { if (seen.indexOf(r.type) < 0) seen.push(r.type); });
+var optAll = document.createElement('option');
+optAll.value = ''; optAll.textContent = 'all types (' + seen.length + ')';
+brType.appendChild(optAll);
+seen.forEach(function (t) {
+  var o = document.createElement('option');
+  o.value = t; o.textContent = t;
+  brType.appendChild(o);
+});
+function renderBrowser() {
+  var t = brType.value, q = brSearch.value.toLowerCase();
+  var html = '', shown = 0;
+  BIGSIGMA.forEach(function (r, i) {
+    if (t && r.type !== t) return;
+    if (q && r.term.toLowerCase().indexOf(q) < 0 && r.type.toLowerCase().indexOf(q) < 0) return;
+    shown++;
+    html += '<tr><td class="mut">' + i + '</td><td><span style="color:var(--indigo)">' + r.dl +
+      '</span></td><td style="color:var(--indigo-bright)">' + esc(r.type) +
+      '</td><td>' + esc(r.term) + '</td></tr>';
+  });
+  brBody.innerHTML = html || '<tr><td colspan="4" class="mut">no rows match</td></tr>';
+  brCount.textContent = shown + ' of ' + BIGSIGMA.length + ' rows shown';
+}
+brType.addEventListener('change', renderBrowser);
+brSearch.addEventListener('input', renderBrowser);
+renderBrowser();
+
+/* ---------- chapter 14: weave gallery (dedup grids, real output) ---------- */
+var WEAVES = [
+  { label: '(lam (x0 x1) true)', dl: 3, rows: ['########','########','########','########','########','########','########','########'] },
+  { label: '(lam (x0 x1) false)', dl: 3, rows: ['........','........','........','........','........','........','........','........'] },
+  { label: 'elim x0 · zero=>true', dl: 9, rows: ['########','........','........','........','........','........','........','........'] },
+  { label: 'elim x0 · zero=>false', dl: 9, rows: ['........','########','########','########','########','########','########','########'] },
+  { label: 'elim x1 · zero=>true', dl: 9, rows: ['#.......','#.......','#.......','#.......','#.......','#.......','#.......','#.......'] },
+  { label: 'elim x1 · zero=>false', dl: 9, rows: ['.#######','.#######','.#######','.#######','.#######','.#######','.#######','.#######'] }
+];
+var gallery = document.getElementById('weave-gallery');
+WEAVES.forEach(function (w) {
+  var fig = document.createElement('figure');
+  fig.className = 'swatch';
+  fig.style.margin = '0';
+  var grid = document.createElement('div');
+  grid.className = 'weave';
+  grid.style.gridTemplateColumns = 'repeat(8, 13px)';
+  grid.setAttribute('role', 'img');
+  grid.setAttribute('aria-label', w.label + ', an 8 by 8 boolean grid');
+  w.rows.forEach(function (row) {
+    row.split('').forEach(function (ch) {
+      var cell = document.createElement('i');
+      cell.className = ch === '#' ? 'on' : 'off';
+      grid.appendChild(cell);
+    });
+  });
+  var cap = document.createElement('figcaption');
+  cap.textContent = '[DL ' + w.dl + '] ' + w.label;
+  fig.appendChild(grid);
+  fig.appendChild(cap);
+  gallery.appendChild(fig);
+});
+
+})();
+</script>

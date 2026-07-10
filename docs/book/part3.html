@@ -1,0 +1,129 @@
+<section class="chapter" id="ch7">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 7</p>
+  <h2 class="chapter-title">The judge: checking and evaluation</h2>
+  <p class="chapter-lede">The typechecker is an interpreter with opinions. Two hundred lines of it decide everything the generator will ever be allowed to emit.</p>
+
+  <p>Every term the generator dreams up faces the kernel, and the kernel's verdict is the only ground truth in the system. This chapter is how the verdict is reached. It's also where dependent types stop being philosophy and become engineering: because types can contain programs, <em>the checker must run programs to compare types</em>.</p>
+
+  <h3>Two modes: infer and check</h3>
+  <p>Chapter 3 flagged that lambdas carry no annotations. The trick that makes this work is <strong>bidirectional typechecking</strong>: two mutually recursive judgments instead of one.</p>
+  <p><strong>Infer</strong> (given a term, compute its type) handles terms whose type is self-evident: variables (look them up), universes (<code>U l : U (l+1)</code>), Pi types, applications (infer the function, check the argument against its domain), <code>let</code>, declarations, <code>elim</code>. <strong>Check</strong> (given a term <em>and</em> a candidate type, validate) handles the two constructs whose type is <em>not</em> self-evident: <code>lam</code> — which could inhabit many Pis — and <code>con</code> — since many datatypes may share a constructor name. Checking a <code>lam</code> against a Pi pushes the bound variable into scope and checks the body; checking anything inferable just infers and compares. <span class="kern">kernel.py · infer(), check()</span></p>
+  <p>This division is why Warp terms are annotation-free without any Hindley–Milner-style unification: <em>information flows from the goal</em>. And it is exactly the shape of the generator: <code>--goal</code> is a checking judgment run in reverse. The bidirectional split even dictates a rule you'll meet twice more (Chapters 10 and 11): a <code>let</code>-bound value must be <em>inferable</em>, because <code>let</code> has no annotation slot to check a bare lambda against.</p>
+
+  <h3>Conversion: when are two types "the same"?</h3>
+  <p>The application rule says: check the argument against the function's domain. But suppose the domain is <code>(Vec Nat (add 1 1))</code> and the argument has type <code>(Vec Nat 2)</code>. Are those the same type? They are — <em>if you run the addition</em>. Dependent typechecking constantly faces such questions, and the relation that answers them is called <strong>definitional equality</strong> (or conversion): two types are interchangeable when they compute to the same shape. Remember this term; when Chapter 9 introduces its counterpart, <em>propositional</em> equality, the contrast between "the checker can see it by running" and "you must prove it" becomes the most important distinction in the book.</p>
+  <p>How does the kernel run things? A technique with an intimidating name and a friendly nature: <strong>normalization by evaluation</strong> (NbE). Instead of rewriting syntax step by step, the kernel <em>evaluates</em> terms into Python values — closures for functions, constructor trees for data — using an ordinary environment-passing interpreter. <span class="kern">kernel.py · eval_(), vapp(), velim()</span>. The one twist: an unknown, like a lambda's bound variable, evaluates to a <em>neutral</em> value — a frozen "I don't know yet" that accumulates whatever applications and eliminations pile onto it. Conversion then compares values structurally, applying both sides to fresh unknowns to peer under lambdas (with eta: a function equals anything that behaves like it pointwise). <span class="kern">kernel.py · conv()</span>. When output is needed, values are read back into syntax — <code>quote()</code>. Evaluate, compare, read back: the interpreter <em>is</em> the type theory's engine.</p>
+
+  <div class="aside"><span class="smallcaps">Where the effort actually goes</span><br>
+  Notice what the kernel does <em>not</em> contain: no positivity checker (Chapter 5 made bad datatypes unwritable), no termination checker (Chapter 6 made loops unwritable), no unifier, no separate normalizer for types. Design decisions upstream deleted the components — famously the buggiest ones in proof-assistant history — that other kernels must trust. What remains is an interpreter, a comparator, and the two judgments. This is the sense in which Warp's elegance is <em>measured at the sampler</em>: a small trusted base whose canonical values are first-order constructor trees is what makes Part IV's generator both simple and fast.</div>
+
+  <h3>let is transparent</h3>
+  <p>One construct got only a nod so far. <code>(let (x e₁) e₂)</code> binds <code>x</code> to the <em>value</em> of <code>e₁</code> — not to a frozen unknown. The body's type may mention <code>x</code>, and conversion sees straight through it, because the environment literally maps <code>x</code> to the evaluated value. Definitional transparency costs nothing; there's no delta-unfolding machinery because there's nothing to unfold — evaluation already substituted. The consequences for the prior (sharing!) are Chapter 10's climax.</p>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Which of these can the kernel <em>infer</em> a type for, with no goal supplied?</p>
+    <div class="opts">
+      <button class="opt"><code>(lam (x) x)</code> — it's obviously the identity</button>
+      <button class="opt"><code>(con zero)</code> — it's obviously a Nat</button>
+      <button class="opt"><code>(add 1)</code> — an application of a known function</button>
+    </div>
+    <div class="expl">Only the application. <code>(lam (x) x)</code> inhabits <code>(-&gt; A A)</code> for <em>every</em> A — no single answer exists, so <code>lam</code> lives in checking mode. <code>zero</code> could be a constructor of any declaration that names one — also checking mode. But <code>(add 1)</code> starts from a variable whose type is on record, so inference walks the application spine: <code>add : (-&gt; Nat Nat Nat)</code>, argument checks, result <code>(-&gt; Nat Nat)</code>. Spines-are-inferable is why spines get special billing in the generator (Chapter 11) and why only spines can be <code>let</code>-bound.</div>
+  </div>
+</section>
+
+<section class="chapter" id="ch8">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 8</p>
+  <h2 class="chapter-title">Dependency arrives: indexed types</h2>
+  <p class="chapter-lede">A type with a value-shaped hole in it. This is the chapter where the language starts saying things no simply-typed system can.</p>
+
+  <p>Everything so far — functions, universes, datatypes, the eliminator — has a counterpart in ordinary typed programming. Now the counterparts run out. A datatype declaration may take an <strong>index telescope</strong>: value parameters that vary from constructor to constructor. The classic first example is length-indexed vectors. In goal syntax (from the README, naming it with <code>let</code> per Chapter 5's generativity rule):</p>
+  <pre><code>(data VN ((n Nat))                          ; indexed by a Nat
+  (nil                        -&gt; 0)          ; nil    : VN 0
+  (cons (k Nat) (x Nat) (xs rec k) -&gt; (suc k)))  ; cons … : VN (suc k)</code></pre>
+  <p>Read the arrows as "lands at": each constructor declares <em>which</em> <code>VN n</code> it builds. <code>nil</code> is a vector of length 0 and nothing else; <code>cons</code> takes a length <code>k</code>, a head, a tail <em>of length exactly k</em> (recursive fields specify their indices too — <code>(xs rec k)</code>), and lands at length <code>k+1</code>. The type system now tracks lengths: <code>(-&gt; (VN 3) (VN 3))</code> is the type of length-preserving functions on 3-vectors, and heads of non-empty vectors never need a "what if it's empty" case.</p>
+
+  <h3>How checking an indexed constructor works</h3>
+  <p>The kernel rule is disarmingly direct. To check <code>(con c args…)</code> against a fully applied datatype <code>D i₁ … iₖ</code>: check the fields left to right — each field's type may depend on the fields before it — then evaluate the constructor's declared result indices and compare them, <em>definitionally</em> (Chapter 7's relation, so computation is free), with the goal's indices. <span class="kern">kernel.py · check(), 'con' case</span>. Match: accepted. Mismatch: rejected. That's the entire theory of indexed families in Warp — no unification, no equality constraints compiled behind your back.</p>
+  <p>Watch it select inhabitants. <code>Fin n</code>, from the prelude, is the type of numbers strictly below <code>n</code> — <code>fz</code> lands at any <code>suc k</code> (zero is below any positive bound) and <code>fs</code> bumps both the number and the evidence:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(Fin 3)' --enumerate 3 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 4]</span>  (fz 2)
+<span class="dim">#001</span> <span class="dl">[DL 7]</span>  (fs 2 (fz 1))
+<span class="dim">#002</span> <span class="dl">[DL 9]</span>  (fs 2 (fs 1 (fz 0)))</div>
+  <p>Exactly three inhabitants — 0, 1, 2 — and a fourth will never be found, because no assignment of fields makes the result index equal <code>3</code>… er, makes it equal the goal's index. The generator produces candidates and lets the index check veto them; Chapter 11 names this <em>generate-and-check</em> and prices it.</p>
+
+  <h3>Dependent functions, for real this time</h3>
+  <p>Chapter 3 promised a Pi whose codomain uses its argument. With indexed types in hand, they're everywhere. "For every n, a number below n+1":</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (n Nat) (Fin (suc n)))' --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 3]</span>  (lam (x0) (fz x0))
+           (fz 0) (fz 1) (fz 2) (fz 3) (fz 4) (fz 5) (fz 6) (fz 7)</div>
+  <p>The returned <em>value</em> <code>(fz x0)</code> mentions the argument because the returned <em>type</em> <code>(Fin (suc x0))</code> does. The tabulation shows the family: at each input, an inhabitant of a different type. This is the general pattern that makes Part IV interesting — a dependent goal is a whole indexed family of search problems wearing one Pi.</p>
+
+  <h3>And dependent pairs</h3>
+  <p>Pi's mirror image: <code>Sig</code>, the dependent <em>pair</em> — a value <code>a : A</code> together with a value of <code>B a</code>, a type computed from the first component. It's not a primitive; it's a two-field declaration where the second field's type mentions the first field <span class="kern">prelude.py · define('Sig', …)</span>. Read <code>(Sig A B)</code> as "an A such that B" — an existential. Chapter 2's search goal was exactly this: <code>(Sig Nat (lam (n) (Id Nat n 2)))</code>, "a number such that it equals 2", solved by <code>(pair 2 refl)</code>. When Chapter 14 needs "a type, together with a value of it", it will reach for the same shape one universe up.</p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Why does <code>(fz 2)</code> — and not <code>(fz 3)</code> or a bare <code>fz</code> — inhabit <code>(Fin 3)</code>?</p>
+    <div class="opts">
+      <button class="opt"><code>fz</code> means zero, and 2 is its value's magnitude</button>
+      <button class="opt"><code>fz</code>'s field is the bound's predecessor: it lands at index <code>suc k</code>, and <code>suc 2 ≡ 3</code> matches the goal</button>
+      <button class="opt">The generator tried 0, 1, 2 in order and 2 was accepted first</button>
+    </div>
+    <div class="expl">The declaration is <code>(fz (k Nat) -&gt; (suc k))</code>: the field is the <em>index bookkeeping</em>, not the number's value — <code>(fz 2)</code> represents zero-below-three. Checking evaluates the result index <code>suc 2</code> and compares definitionally with the goal's <code>3</code>: equal, accepted. <code>(fz 3)</code> would land at <code>Fin 4</code> — vetoed. This also explains the DLs in the run: the "small" value 0 costs 4 nodes because its index argument is a unary numeral. Honest pricing includes the bookkeeping.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 8.1</span>Vectors, inhabited</summary>
+    <p>Using the <code>VN</code> declaration above, enumerate 3 inhabitants of <code>(-&gt; (VN 1) (VN 1))</code> (wrap it in the <code>let</code>). Before running: what is the least inhabitant, and can any inhabitant change the length? Check against the real output — #000 is <code>(lam (x0) x0)</code> at DL 2, and #001 rebuilds a fresh singleton <code>(cons 0 0 nil)</code>; nothing of type <code>(VN 1)</code> can have any other length.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch9">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 9</p>
+  <h2 class="chapter-title">Equality is a datatype: Id and J</h2>
+  <p class="chapter-lede">The most audacious move in type theory: "a = b" is just another indexed type, "it's true" is just another constructor, and proving is just another kind of programming.</p>
+
+  <p>You have now seen every kernel construct. So here is a question with no new machinery available to answer it: <em>what is a proof that two things are equal?</em></p>
+  <p>Warp's answer — Martin-Löf's answer — is a three-line library declaration. For a type <code>A</code> and a fixed element <code>a</code>, declare an indexed family <code>Id A a : A → U0</code> with exactly one constructor: <span class="kern">prelude.py · define('Id', …)</span></p>
+  <pre><code>(data Id ((b A))          ; indexed by the "other side"
+  (refl -&gt; a))            ; one constructor, landing ONLY at index a</code></pre>
+  <p><code>Id A a b</code> is a type — read "a equals b (in A)". Its only constructor, <code>refl</code>, lands at index <code>a</code> itself. So when does <code>refl</code> check against <code>Id A a b</code>? Apply Chapter 8's rule mechanically: evaluate the result index (<code>a</code>), compare <em>definitionally</em> with the goal's index (<code>b</code>). The consequence is wonderful: <strong><code>refl</code> proves every equation the evaluator can see, and nothing else.</strong></p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(Id Nat (add 2 2) 4)' --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  refl</div>
+  <p>One node. The checker evaluated <code>add 2 2</code>, got <code>4</code>, matched the index. This is the promised payoff of Chapter 7's distinction: <em>definitional</em> equality is what computation settles silently, and <code>Id</code> — <em>propositional</em> equality — is how the language talks about equality as a fact worth proving. The two meet at exactly one point: <code>refl</code>, the bridge that turns "the evaluator can see it" into "it is on the record".</p>
+
+  <h3>Using an equation: J is just elim</h3>
+  <p>Producing equalities is <code>refl</code>; <em>consuming</em> them is — of course — <code>elim</code>. What does case analysis on a proof <code>p : Id A a b</code> look like? There is one case, <code>refl</code>, and that case only ever arises when <code>b</code> is <code>a</code>. So the eliminator says: <em>to prove something about a, b, and p, it suffices to prove it when b is literally a and p is literally refl</em>. In type-theory books this principle is called <strong>J</strong>. In Warp it is not a rule — it's what the generic eliminator happens to say when pointed at this declaration. The motive (Chapter 6's "result type as a function of the scrutinee") is essential now: it abstracts over the index <code>b</code> <em>and</em> the proof, which is how the conclusion gets to mention both.</p>
+  <p>Watch it in a real proof — symmetry, as the enumerator discovered it in Chapter 1, now fully legible:</p>
+  <pre><code>(lam (x0 x1 x2)                          ; a, b, p : Id Nat a b
+  (elim x2                               ; eliminate the PROOF
+    (lam (i3.0 x3.s) (Id Nat i3.0 x0))   ; motive: for any endpoint i and proof,
+                                         ;   "i equals a"
+    (refl =&gt; refl)))                     ; when b is a: a = a, by refl</code></pre>
+  <p>The motive instantiated at the actual endpoint <code>b</code> gives the goal <code>Id Nat b a</code>; the single case owes it only at <code>i = a</code>, where it collapses to <code>Id Nat a a</code> — one <code>refl</code>. That's the entire proof, and the eliminator's computation rule (the same <code>velim</code> that ran <code>add</code>) makes it <em>compute</em>: applied to an actual <code>refl</code>, the proof returns <code>refl</code>. Transitivity is the same trick — eliminate the second proof, motive <code>"a equals the moving endpoint"</code>, and the case hands back the first proof unchanged:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (a Nat) (pi (b Nat) (pi (c Nat) (-&gt; (Id Nat a b) (Id Nat b c) (Id Nat a c)))))' --enumerate 1 --use '' --max-size 12</span>
+<span class="dim">#000</span> <span class="dl">[DL 9]</span>  (lam (x0 x1 x2 x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat x0 i5.0)) (refl =&gt; x3)))</div>
+
+  <div class="aside"><span class="smallcaps">Why this matters beyond elegance</span><br>
+  Because equality is a datatype, everything already built applies to it with no new code: the checker checks proofs (Chapter 7), the DL prior prices them (Chapter 10), and the enumerator <em>enumerates</em> them (Chapter 12). "Proof search" will not be a feature added to the generator; it is the generator, meeting a one-constructor indexed family whose index check is very picky. Meanwhile the false equations stay honest: <code>(Id Nat 0 1)</code> has no constructor landing at that index pair, and predicativity (Chapter 4) keeps it that way — the type is simply empty, and enumeration reports nothing.</div>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">From Chapter 6: <code>add</code> recurses on its <em>first</em> argument. Which of these goals does <code>refl</code> alone prove, for a variable <code>k</code> bound by a Pi?</p>
+    <div class="opts">
+      <button class="opt">Both <code>(Id Nat (add 0 k) k)</code> and <code>(Id Nat (add k 0) k)</code> — addition is commutative</button>
+      <button class="opt">Neither — <code>k</code> is unknown, so nothing computes</button>
+      <button class="opt">Only <code>(Id Nat (add 0 k) k)</code> — the eliminator fires on the known first argument</button>
+    </div>
+    <div class="expl">With <code>m = 0</code> the eliminator selects the <code>zero</code> case and returns <code>k</code>: the index check sees <code>k ≡ k</code> and <code>refl</code> is accepted. With <code>m = k</code>, an unknown, the elimination is stuck (a neutral value, Chapter 7), and <code>add k 0</code> does not <em>definitionally</em> equal <code>k</code> — even though it's true. Truths computation can't see need real proofs: induction. That is Chapter 12's opening act.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 9.1</span>The other symmetry</summary>
+    <p>The discovered <code>sym</code> eliminated the proof with motive "endpoint equals <code>a</code>". Write down (on paper) the alternative motive that would make the same skeleton prove <code>cong</code> — "if a = b then f a = f b" for a fixed <code>f : Nat -&gt; Nat</code> — then verify the enumerator agrees:</p>
+    <pre><code>python3 generate.py --goal '(pi (f (-&gt; Nat Nat)) (pi (a Nat) (pi (b Nat) (-&gt; (Id Nat a b) (Id Nat (f a) (f b))))))' --enumerate 1 --use '' --max-size 14</code></pre>
+    <p>Solution sketch: eliminate the proof with motive <code>(lam (i s) (Id Nat (f a) (f i)))</code>; the <code>refl</code> case owes <code>Id Nat (f a) (f a)</code> — <code>refl</code> again.</p>
+  </details>
+</section>

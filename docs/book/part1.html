@@ -1,0 +1,101 @@
+<section class="chapter" id="ch1">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part I · The Idea · Chapter 1</p>
+  <h2 class="chapter-title">Every type is a dataset</h2>
+  <p class="chapter-lede">A type is a description of data. If the description is precise enough, you can turn the crank and generate the data.</p>
+
+  <p>Suppose you want a stream of small, total, correct programs — say, to train a model, to test a compiler, to seed a search. You could scrape them, but scraped programs come without guarantees and without labels. Or you could <em>generate</em> them: write down a description of the programs you want and enumerate everything that matches, simplest first.</p>
+  <p>Every programmer already owns a language of such descriptions: <strong>types</strong>. The type <code>Nat -&gt; Nat</code> describes "functions from naturals to naturals". In most languages that description is loose — a Java <code>Function&lt;Integer,Integer&gt;</code> might loop forever, throw, or read the disk. But in a <em>total</em> language, where every program terminates and has no effects, the type describes exactly a set of mathematical functions, and each program of that type is a certified, labeled data point.</p>
+  <p>Warp is a language built so that this works for <em>every</em> type, with three commitments:</p>
+  <p><strong>1. Types can say anything worth saying.</strong> "A function from naturals to naturals" is a type. So is "a pair of a number and a proof that it equals 2". So is "for all a and b, if a = b then b = a" — and a program of <em>that</em> type is a proof of the theorem. So is "a type, together with a value of it". The richer the type language, the richer the datasets you can order up. Warp's type language is <em>dependent type theory</em>, the same family as Agda, Coq, and Lean — Part II builds it up piece by piece.</p>
+  <p><strong>2. Every well-typed program is meaningful.</strong> Every Warp program terminates (Chapter 6 shows why this is guaranteed by construction rather than checked by an analyzer), so enumeration never wedges on an infinite loop, and every generated point can be labeled by actually running it.</p>
+  <p><strong>3. Simplicity is measured, and generation respects it.</strong> Every term has a <em>description length</em> (DL): one node per syntactic construct. Enumeration is exhaustive in DL order; sampling draws from a distribution that prefers short programs — a simplicity prior in the spirit of minimum description length. Chapter 10 is about why this particular ruler, and what it takes to keep it honest (spoiler: the number 7 costs 8 nodes, on purpose).</p>
+
+  <h3>The one-liner</h3>
+  <p>Here is the entire product, in one command. Give it a type; it gives you the inhabitants, simplest first, and for observable goals it tabulates them on small inputs:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Nat Nat)' --enumerate 4 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) x0)
+           0 1 2 3 4 5 6 7
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) 0)
+           0 0 0 0 0 0 0 0
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (lam (x0) (suc x0))
+           1 2 3 4 5 6 7 8
+<span class="dim">#003</span> <span class="dl">[DL 3]</span>  (lam (x0) 1)
+           1 1 1 1 1 1 1 1</div>
+  <p>Identity and the zero function are the two 2-node programs; successor and the constant 1 are the 3-node programs; and so on, forever, without repetition or omission. Now the same machine, pointed at a theorem — "for all a, b : if a = b then b = a" — with no hints, no tactics, nothing exposed from the library:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (a Nat) (pi (b Nat) (-&gt; (Id Nat a b) (Id Nat b a))))' \
+    --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 7]</span>  (lam (x0 x1 x2) (elim x2 (lam (i3.0 x3.s) (Id Nat i3.0 x0)) (refl =&gt; refl)))</div>
+  <p>That is the textbook proof of symmetry of equality (you will be able to read it by the end of Chapter 9), <em>discovered by enumeration</em>. Nothing special happened: proof search is what enumeration is called when the goal happens to be a theorem. It is slower there — which is exactly what theorem proving deserves — and fast where the goal is ordinary data. One machine, one prior, every type a dataset.</p>
+
+  <div class="aside"><span class="smallcaps">Why totality is not a toy restriction</span><br>
+  "Every program terminates" sounds like it forbids real programming. For a general-purpose language it would sting; for a data engine it is precisely the contract. You cannot label a dataset with "runs forever, probably". And the expressiveness loss is smaller than it looks: all structural recursion, all folds, all primitive recursion survive — Chapter 6 shows that <code>add</code> and <code>mul</code> are three-line library definitions, not built-ins.</div>
+
+  <h3>Where this is going</h3>
+  <p>The deep reason Warp repays study is a single design decision applied everywhere: <strong>things you'd expect to be built in are instead data</strong>. Booleans, numbers, lists, pairs — library declarations. Equality — a library declaration (Chapter 9). Even <em>types themselves</em> are first-class terms, so a type is one more thing the generator can generate (Chapters 4 and 13). Push that to its limit and you get the closing act: a single goal type whose inhabitants are <em>all well-typed programs of all types</em>, so "enumerate the whole language, simplest first" is not a special mode but one more dataset (Chapter 14). The loom at the top of this page is that goal running.</p>
+</section>
+
+<section class="chapter" id="ch2">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part I · The Idea · Chapter 2</p>
+  <h2 class="chapter-title">A ten-minute tour</h2>
+  <p class="chapter-lede">Run the tool, poke six goals, and collect the vocabulary the rest of the book will define properly.</p>
+
+  <p>Warp needs nothing but Python 3. From the repository:</p>
+  <pre><code>python3 tests.py                    # kernel + prelude tests
+python3 generate.py --goal 'Nat' --enumerate 3 --use ''</code></pre>
+  <p>The interface is one script with two verbs. <code>--enumerate N</code> lists the first N inhabitants of the goal type in description-length order, exhaustively. <code>--samples N</code> draws N random inhabitants under the simplicity prior. The goal is written in a small s-expression surface syntax (Appendix A has the full grammar), and <code>--use</code> controls which library names the generator may build with — <code>--use ''</code> means "from scratch", and the default exposes <code>add, mul, Nat, Bool</code>.</p>
+
+  <h3>Six goals, six ideas</h3>
+  <p><strong>Data.</strong> A list of booleans is a goal. The least inhabitant is the empty list; DL order then walks up by length and content:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(List Bool)' --enumerate 6 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  nil
+<span class="dim">#001</span> <span class="dl">[DL 3]</span>  (cons true nil)
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (cons false nil)
+<span class="dim">#003</span> <span class="dl">[DL 5]</span>  (cons true (cons true nil))
+<span class="dim">#004</span> <span class="dl">[DL 5]</span>  (cons true (cons false nil))
+<span class="dim">#005</span> <span class="dl">[DL 5]</span>  (cons false (cons true nil))</div>
+  <p><strong>Functions.</strong> You saw <code>(-&gt; Nat Nat)</code> in Chapter 1. Functions on finite types close out quickly — here is <em>every</em> simplest spelling of the four functions on booleans; note the machine finds the "if" at #003 (the strange <code>elim</code> syntax becomes friendly in Chapter 6):</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Bool Bool)' --enumerate 4 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) x0)
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) true)
+<span class="dim">#002</span> <span class="dl">[DL 2]</span>  (lam (x0) false)
+<span class="dim">#003</span> <span class="dl">[DL 6]</span>  (lam (x0) (elim x0 (lam (x1.s) Bool) (false =&gt; x0) (true =&gt; x0)))</div>
+  <p><strong>Search.</strong> A <code>Sig</code> goal (a dependent pair — Chapter 11's favorite) asks for a value <em>and evidence about it</em>. "A number n together with a proof that n = 2" has exactly one sensible least inhabitant, and the tool solves for it:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(Sig Nat (lam (n) (Id Nat n 2)))' --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 5]</span>  (pair 2 refl)</div>
+  <p><strong>Your own types, inline.</strong> Type declarations are ordinary expressions, so a goal can introduce a datatype that never existed before and ask for functions out of it:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; (data Color (red) (green) (blue)) Bool)' --enumerate 3 --use 'Bool'</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) true)
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) false)
+<span class="dim">#002</span> <span class="dl">[DL 7]</span>  (lam (x0) (elim x0 (lam (x1.s) Bool) (blue =&gt; true) (green =&gt; true) (red =&gt; true)))</div>
+  <p><strong>Types as data.</strong> The goal can be <code>U0</code> — "the type of (small) types" — and then the things being generated are types themselves. Sampling mode will even invent fresh datatypes and inhabit them in the same breath:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U0' --samples 3 --inhabit 2 --seed 11 --use 'Nat,Bool'</span>
+<span class="dim">#000</span> <span class="dim">[12 nodes]</span>  (-&gt; (data T1 (c0 (a0 Nat) (a1 Nat)) (c1 (a0 Nat) (r1 rec))) Nat)
+      inhabitant: (lam (x0) 1)
+      inhabitant: (lam (x0) 0)
+<span class="dim">#001</span> <span class="dim">[11 nodes]</span>  (data T2 (c0) (c1 (r0 rec) (a1 Bool)) (c2 (a0 Nat) (a1 Bool)))
+      inhabitant: (c2 0 true)
+      inhabitant: (c1 (c1 c0 true) false)
+<span class="dim">#002</span> <span class="dim">[5 nodes]</span>  (data T3 (c0 (a0 Bool)) (c1))
+      inhabitant: c1
+      inhabitant: (c0 false)</div>
+  <p><strong>Theorems.</strong> And the goal can be a proposition, in which case inhabitants are proofs and enumeration is proof search — including proofs that genuinely require induction (Chapter 12 walks through this output):</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (k Nat) (Id Nat (add k 0) k))' --enumerate 1 --use 'Nat' --max-size 26</span>
+<span class="dim">#000</span> <span class="dl">[DL 17]</span>  (lam (x0) (elim x0 (lam (x1.s) (Id Nat (elim x1.s …) x1.s)) (suc =&gt; …) (zero =&gt; refl)))
+           refl refl refl refl refl refl refl refl</div>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Before moving on, a prediction. There are exactly four functions <code>Bool → Bool</code> (identity, negation, constantly-true, constantly-false). In the enumeration above, negation arrived <em>last</em>, at DL&nbsp;6, spelled with <code>elim</code>… wait — did it? Look again at #003: both branches return <code>x0</code>. What is #003?</p>
+    <div class="opts">
+      <button class="opt">Negation — the branches swap true and false</button>
+      <button class="opt">A type error the generator missed</button>
+      <button class="opt">Another spelling of the identity function — negation hasn't appeared yet</button>
+    </div>
+    <div class="expl">It's the identity again, dressed up: "inspect <code>x0</code>; in either case return <code>x0</code>". The enumerator emits <em>syntactically distinct</em> programs in DL order, and distinct spellings of the same function count separately — negation, whose branches must each name a constructor (<code>true =&gt; false</code>, <code>false =&gt; true</code>), costs more nodes and arrives later. If you want one program per <em>behavior</em> instead, that's the <code>--dedup</code> flag: Chapter 14 enumerates behaviors directly.</div>
+  </div>
+
+  <h3>The vocabulary you just collected</h3>
+  <p>Six words appeared that the next chapters will define with care. <strong>Goal</strong>: the type whose inhabitants you asked for. <strong>DL</strong>: description length, the node count that orders everything. <strong>lam / pi</strong>: functions and their (possibly dependent) types — Chapter 3. <strong>U0</strong>: the type of types — Chapter 4. <strong>data / con</strong>: datatype declarations and constructors — Chapter 5. <strong>elim</strong>: the single, universal case-analysis-plus-recursion construct — Chapter 6. And two you met in passing: <strong>Id</strong>, equality-as-a-type (Chapter 9), and <strong>Sig</strong>, the dependent pair (Chapters 8 and 14).</p>
+</section>

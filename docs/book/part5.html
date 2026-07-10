@@ -1,0 +1,139 @@
+<section class="chapter" id="ch13">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 13</p>
+  <h2 class="chapter-title">Sampling under the prior</h2>
+  <p class="chapter-lede">Enumeration walks the space; sampling throws darts weighted by simplicity. And at a universe goal, the darts start inventing types.</p>
+
+  <p>Exhaustive DL order is perfect for search and for small spaces, but a dataset usually wants <em>draws from a distribution</em> — diverse, sized-varied, duplicable-on-purpose. That's <code>--samples</code>. The mechanism: <span class="kern">generate.py · sample_at(), sample_goal()</span></p>
+  <p><strong>Draw a budget, then descend.</strong> Each sample first draws a size budget from a geometric-flavored distribution (an exponential over <code>--tau</code>, offset by <code>--min-budget</code>, capped by <code>--max-budget</code>), then walks the same production menu as Chapter 11 — weighted coin-flips choosing among variables, constructors, spines, eliminations, <code>let</code>s — spending budget as it goes. Bigger budget, deeper terms; the budget distribution is the prior.</p>
+  <p><strong>Reject and retry.</strong> The descent can die: an indexed constructor's result indices may miss the goal (Chapter 11's generate-and-check veto), evaluation may exhaust fuel, a branch may dead-end. Failures are simply rejected and redrawn. The distribution you end up sampling is therefore not the raw prior but <em>the prior conditioned on typeability and feasibility</em> — which is exactly the honest thing: the weight a term deserves, given that it exists. Duplicates are expected and labeled (<code>(dup)</code> in the output) — a short program being drawn often is the prior working, not a bug:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Nat Nat)' --samples 5 --seed 5</span>
+<span class="dim">#000</span> <span class="dim">[11 nodes]</span>  (lam (x0) (add (add (suc x0) 0) x0))
+           1 3 5 7 9 11 13 15
+<span class="dim">#001</span> <span class="dim">[2 nodes]</span>  (lam (x0) x0)
+           0 1 2 3 4 5 6 7
+<span class="dim">#002</span> <span class="dim">[6 nodes]</span>  (lam (x0) (mul x0 x0))
+           0 1 4 9 16 25 36 49
+<span class="dim">#003</span> <span class="dim">[2 nodes] (dup)</span>  (lam (x0) x0)
+<span class="dim">#004</span> <span class="dim">[2 nodes] (dup)</span>  (lam (x0) x0)</div>
+
+  <h3>Sampling types — and inventing them</h3>
+  <p>Point the sampler at <code>U0</code> and the productions shift to the universe menu (Chapter 11's table)… plus one production the enumerator doesn't have: <strong>fresh data declarations</strong>. <span class="kern">generate.py · sample_desc()</span>. The sampler assembles a never-before-seen datatype — one to three constructors, fields drawn from in-scope base types, recursive fields sprinkled in — and, because declarations are terms priced by the same ruler (Chapter 10), the invention pays for every node of itself. Generativity (Chapter 5) makes each invention a genuinely new type; <code>--inhabit K</code> then turns around and samples K values of each:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U0' --samples 3 --inhabit 2 --seed 11 --use 'Nat,Bool'</span>
+<span class="dim">#000</span> <span class="dim">[12 nodes]</span>  (-&gt; (data T1 (c0 (a0 Nat) (a1 Nat)) (c1 (a0 Nat) (r1 rec))) Nat)
+      inhabitant: (lam (x0) 1)
+      inhabitant: (lam (x0) 0)
+<span class="dim">#001</span> <span class="dim">[11 nodes]</span>  (data T2 (c0) (c1 (r0 rec) (a1 Bool)) (c2 (a0 Nat) (a1 Bool)))
+      inhabitant: (c2 0 true)
+      inhabitant: (c1 (c1 c0 true) false)
+<span class="dim">#002</span> <span class="dim">[5 nodes]</span>  (data T3 (c0 (a0 Bool)) (c1))
+      inhabitant: c1
+      inhabitant: (c0 false)</div>
+  <p>Read #000 slowly, because it's the thesis of the language in one line: the sampler invented a recursive datatype, then a <em>function type out of it</em>, and then two functions of that type — types, programs, and data drawn from one distribution. This is what "the prior extends to types" means, and no stage of it was a special case.</p>
+
+  <div class="aside"><span class="smallcaps">An asymmetry to know about</span><br>
+  Fresh declarations are a <em>sampling-only</em> production: the enumerator at a universe goal emits base types, Pis, spines, and eliminations, but never invents a <code>data</code> form — <code>_enum_at</code> simply has no <code>mu</code> case. (Enumerating declaration-space in DL order is a coherent upgrade; the charging side, <code>count_nodes</code> on declarations, already exists.) Remember this for Chapter 14: it bounds what "enumerate everything" covers.</div>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">A sampling run at <code>Nat</code> returns <code>0</code> five times, <code>1</code> twice, and <code>5</code> once. Is the engine broken?</p>
+    <div class="opts">
+      <button class="opt">Yes — samples should be distinct, like enumeration</button>
+      <button class="opt">Yes — the distribution over Nat should be uniform on a range</button>
+      <button class="opt">No — a geometric prior on description length <em>means</em> mass concentrates on the cheapest terms, and unary numerals make magnitude expensive</button>
+    </div>
+    <div class="expl">Working as designed: <code>0</code> costs 1 node, <code>5</code> costs 6, and the prior is geometric in cost, so the head of the distribution is heavy. If a dataset needs flatter coverage, the knobs are <code>--min-budget</code>/<code>--tau</code> (shift the budget distribution) or a cheaper numeral representation (Chapter 10's representation argument, as a design decision you make deliberately).</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 13.1</span>Shape the prior</summary>
+    <p>Run <code>--goal 'Nat' --samples 12 --seed 3 --use ''</code> three times, varying <code>--min-budget 1</code>, <code>8</code>, and <code>16</code>. Watch the sample sizes shift while nothing else changes: the budget distribution is a dial, not a fate.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch14">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 14</p>
+  <h2 class="chapter-title">Enumerating everything</h2>
+  <p class="chapter-lede">"List every well-typed program, simplest first" sounds like it needs a new mode. It needs a goal — because in a dependent language, "any program, whatever its type" is itself a type.</p>
+
+  <p>Everything so far enumerated inhabitants of a <em>fixed</em> goal. The natural next want — this book's reason for existing, if you build training data — is the unconstrained version: every well-typed program, of every type, in one simplicity-ordered stream, each labeled with its type.</p>
+  <p>Try to say that in a simply-typed language and you're stuck: "a value of some type" isn't a type there. In Warp it is. What's being asked for is a <em>pair</em>: a type <code>A</code>, and a value whose type is <code>A</code> — the second component's type <em>depending on</em> the first component's value. That's Chapter 8's dependent pair, with its first coordinate ranging over <code>U0</code>. The prelude's <code>Sig</code> can't host it (its parameters live in <code>U0</code>, and <code>U0 : U1</code> — predicativity, Chapter 4, doing its job), but Chapter 5 gave us declarations anywhere, and a two-field declaration with a universe field lands in <code>U1</code> without complaint:</p>
+  <pre><code>(data W (mk (A U0) (a A)))     ; a small type, and a value of it</code></pre>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(data W (mk (A U0) (a A)))' --enumerate 100 --max-size 12</span>
+<span class="dim">#000</span> <span class="dl">[DL 3]</span>  (mk <span style="color:var(--term-accent)">Nat</span> 0)
+<span class="dim">#001</span> <span class="dl">[DL 3]</span>  (mk <span style="color:var(--term-accent)">Bool</span> true)
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (mk <span style="color:var(--term-accent)">Bool</span> false)
+<span class="dim">#006</span> <span class="dl">[DL 6]</span>  (mk <span style="color:var(--term-accent)">(-&gt; Nat Nat)</span> (lam (x0) x0))
+<span class="dim">#019</span> <span class="dl">[DL 7]</span>  (mk <span style="color:var(--term-accent)">(-&gt; Nat Nat)</span> (add 0))
+<span class="dim">#022</span> <span class="dl">[DL 7]</span>  (mk <span style="color:var(--term-accent)">(-&gt; Nat (-&gt; Nat Nat))</span> add)
+<span class="dim">…</span></div>
+  <p>Why does this work with no new machinery? Chapter 11's constructor production enumerates fields <strong>left to right, dependently</strong>: the first field's goal is <code>U0</code> — the universe menu, so types come out — and the second field's goal is <em>whatever type the first field just produced</em>. The type flows from the first coordinate into the second coordinate's search, inside one enumeration. "Unconstrained" was never the right word; the type isn't dropped, it's <em>bound</em> — moved from the query into the data. The loom on this book's cover is this goal running.</p>
+
+  <div class="frame" id="browser">
+    <span class="frame-label">Interactive · the program space, first 100 rows</span>
+    <p style="margin-top:0">The first 100 (type, program) pairs, exactly as enumerated. Filter by type; watch each type's own enumeration threading through the joint DL order:</p>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.7rem;">
+      <select id="br-type" aria-label="filter by type"></select>
+      <input type="text" id="br-search" placeholder="search terms…" aria-label="search programs" style="flex:1; min-width:160px; font-family:var(--mono); font-size:0.78rem;">
+    </div>
+    <div style="max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 6px;">
+      <table id="br-table" style="margin:0; font-family: var(--mono); font-size: 0.72rem;">
+        <thead><tr><th style="width:3.2em">#</th><th style="width:3em">DL</th><th>Type</th><th>Program</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="mut" style="font-size:0.8rem; margin-bottom:0"><span id="br-count"></span> · 22 distinct types appear in the first 100 rows</p>
+  </div>
+
+  <h3>Reading the fine print</h3>
+  <p><strong>The DL is joint.</strong> <code>(mk Nat 0)</code> costs 3: the pair node, the type, the value. Ordering is by simplicity of the <em>(type, program) pair</em> — arguably the right MDL reading, since a program's description isn't complete without its type, but know that it's not "simplest term, annotation free": a cheap term of an expensive type sorts late.</p>
+  <p><strong>It ranges over <code>U0</code>.</strong> Programs whose types live higher (type operators, the polymorphic identity) aren't in this stream. Nothing deep — a second field at <code>U1</code>, or a nested pair one level up, extends it.</p>
+  <p><strong>No invented types.</strong> Chapter 13's asymmetry bites here: enumeration's universe menu never mints fresh declarations, so the <code>A</code> coordinate ranges over what's in scope — the <code>--use</code> vocabulary and its Pi-closure. The sampling version of this same goal <em>does</em> invent (that's Chapter 13's <code>--inhabit</code> output, repackaged); the exhaustive version inherits the enumerator's conservatism.</p>
+
+  <h3>The other "everything"s</h3>
+  <p>Two more enumerations deserve the name, each a different answer to <em>what counts as one datum?</em></p>
+  <p><strong>Behaviors, not spellings: <code>--dedup</code>.</strong> Chapter 2's checkpoint found the identity function wearing an <code>elim</code> costume. For observable goals (Nats in, data out), <code>--dedup</code> keys enumeration on the <em>observed input/output table</em>, discarding every later spelling of an already-seen behavior — enumerate the functions themselves, not their syntax. Boolean-valued tables render as <code>#</code>/<code>.</code> grids, which for two-argument predicates are literally pictures — the weave the loom was making all along:</p>
+  <div class="swatchrow" id="weave-gallery"></div>
+  <p class="mut" style="font-size:0.85rem">The first six behaviors of <code>(-&gt; Nat Nat Bool)</code> under <code>--dedup</code> (8×8 window, row = first argument): the two constants, then <code>x0 = 0</code>?, <code>x0 &gt; 0</code>?, <code>x1 = 0</code>?, <code>x1 &gt; 0</code>? — each grid the actual tabulated output of the first program found with that behavior.</p>
+  <p><strong>Free algebras: <code>--postulate</code>.</strong> An axiom is a constant with a type and no computation rule. Postulating a signature — <code>'F=U0'</code>, <code>'fadd=(-&gt; F F F)'</code>, <code>'e=F'</code> — turns the generator into an enumerator of <em>uninterpreted syntax trees</em> over that signature (Chapter 10's sharing example was one). Term-algebra datasets, rewriting corpora, "here is an expression, simplify it" pairs: all downstream of three flags. The warning label: a postulated <em>equality</em> is an <code>Id</code> with no <code>refl</code> behind it, so proofs that use it no longer compute to canonical forms — fine for syntax datasets, poisonous for anything that must run. Axioms are a per-dataset knob, deliberately not a kernel feature.</p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">In the browser above, filter to <code>Nat</code>. The stream within that type is exactly Chapter 2's <code>Nat</code> enumeration (0, 1, 2, …, then <code>add</code>/<code>mul</code> spellings). Why does the <em>joint</em> enumeration interleave other types between them instead of finishing <code>Nat</code> first?</p>
+    <div class="opts">
+      <button class="opt">Round-robin scheduling across types, for fairness</button>
+      <button class="opt">No scheduling at all — order is joint DL, and <code>(mk Bool true)</code> (3) simply precedes <code>(mk Nat 1)</code> (4)</button>
+      <button class="opt">Types are enumerated lazily as the type coordinate's search yields them</button>
+    </div>
+    <div class="expl">It's just the ruler. <code>(mk Nat 1)</code> costs 1+1+2 = 4 while <code>(mk Bool true)</code> costs 3, so Bool's cheap values cut in line. One measure ordering one stream — no fairness policy, no scheduler, nothing to tune — is the practical benefit of making "everything" a type rather than a mode.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 14.1</span>Everything, richer</summary>
+    <p>Re-run the everything-goal with a bigger vocabulary and watch the space change shape: <code>--use 'add,mul,Nat,Bool,List,Fin'</code>. Indexed types now appear as the <code>A</code> coordinate (e.g. <code>(Fin 1)</code>, <code>(List Bool)</code>) with their least inhabitants in tow.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 14.2</span>Programs with specs</summary>
+    <p>The everything-pair generalizes: a <em>three</em>-field declaration <code>(data W3 (mk (A U0) (B (-&gt; A U0)) …))</code> could carry a type, a predicate, and a witness. Write the goal for "a number, a predicate on numbers, and a proof the number satisfies it" using prelude <code>Sig</code> twice instead, and enumerate a few. (One spelling: <code>(Sig Nat (lam (n) (Id Nat n n)))</code> is degenerate but legal; better: <code>(Sig (-&gt; Nat Bool) (lam (p) (Sig Nat (lam (n) (Id Bool (p n) true)))))</code> — "a predicate, and a number it accepts".)</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch15">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 15</p>
+  <h2 class="chapter-title">Recipes for datasets</h2>
+  <p class="chapter-lede">The engine assembled, cookbook-style: seven patterns for ordering up synthetic data, each a goal plus a handful of flags.</p>
+
+  <p><strong>1 · Function corpora with ground-truth behavior.</strong> Goal an arrow into observable data; the tool tabulates every emission on small inputs — program and behavior arrive together, already paired for training:</p>
+  <pre><code>python3 generate.py --goal '(-&gt; Nat Nat)' --samples 500 --seed 1 --use 'add,mul,Nat'</code></pre>
+  <p>Knobs that matter: <code>--use</code> is the vocabulary (Exercise 11.1 — the library is part of the prior); <code>--min-budget</code>/<code>--tau</code> shape size; <code>--window</code> widens the behavior table.</p>
+  <p><strong>2 · Behavioral coverage, not syntactic coverage.</strong> When diversity means "different functions", not "different spellings": <code>--enumerate --dedup</code>. Each emission is the <em>cheapest program yet found</em> for a new behavior — a canonical-implementation dataset by construction (and, read the other way, a natural "many programs, same behavior" equivalence corpus if you diff against the non-deduped stream).</p>
+  <p><strong>3 · Domain types without writing a compiler.</strong> Inline <code>data</code> forms give every dataset its own vocabulary of shapes — enums, records, trees — declared in the goal string, priced by the prior, generative so each is fresh. Remember the two rules of goal-local types: <code>let</code>-bind a declaration used twice (Chapter 5), and don't expect generated eliminations <em>into</em> a goal-local type (Chapter 11's fine print).</p>
+  <p><strong>4 · Theorem/proof pairs, difficulty-graded.</strong> Enumerate at a proposition; the DL of the least proof is a difficulty score the engine computes for you. Chapter 12's asymmetry is the design tool: <code>add 0 k = k</code> costs 2, <code>add k 0 = k</code> costs 17 — same surface shape, an order of magnitude apart in search depth. Families of goals (vary the equation, vary the direction) yield curricula; goals that time out at budget B are hard negatives <em>at that budget</em>, honestly labeled semidecidable.</p>
+  <p><strong>5 · Witness-finding (search) data.</strong> <code>Sig</code> goals are constraint problems with certified solutions: <code>(Sig Nat (lam (n) (Id Nat (mul n n) 9)))</code> enumerates to <code>(pair 3 refl)</code> — puzzle in the goal, answer plus proof in the output. Compose <code>Sig</code>s for multi-part records (Exercise 14.2).</p>
+  <p><strong>6 · Uninterpreted syntax at scale.</strong> Postulate a signature, sample the free algebra (Chapter 14). Because postulated constants never compute, every sample is pure structure — ideal for expression corpora, and <code>let</code>-sharing emerges naturally in samples (Chapter 10's 32-node specimen). Keep postulated equalities away from anything that must evaluate.</p>
+  <p><strong>7 · Types-then-terms, hierarchically.</strong> The two-stage draw — <code>--goal U0 --samples N --inhabit K</code> — is a topic model: each sampled type is a "topic", its inhabitants the documents (Chapter 13). The exhaustive counterpart is Chapter 14's everything-pair when you need coverage guarantees instead of diversity. Between them: sample types, then <em>enumerate</em> each one's inhabitants by re-invoking with the sampled declaration pasted into <code>--goal</code>.</p>
+
+  <div class="aside"><span class="smallcaps">What the labels are worth</span><br>
+  Every pattern above inherits the kernel's guarantees: emissions typecheck (re-verified at the root — <span class="kern">generate.py · enumerate_goal()</span>), terminate (Chapter 6), and mean what their types say (Chapter 4's predicativity keeping empty types empty). That's the quiet economic argument for the whole design: the marginal cost of a <em>certified</em> label is zero, because certification is what the generator does to exist.</div>
+
+  <p>And that is the book's arc in reverse: recipes stand on the generator (Part IV), the generator on the ruler (Part III), the ruler on a language where types, data, proofs, and declarations are all terms of one small calculus (Part II), which exists because someone asked a plain question (Part I): <em>if a type is a description of data, how much data can one description language order up?</em> The appendices that follow are the reference card; the loom is yours now.</p>
+</section>

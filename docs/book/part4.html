@@ -1,0 +1,128 @@
+<section class="chapter" id="ch10">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part III · The Ruler · Chapter 10</p>
+  <h2 class="chapter-title">Description length</h2>
+  <p class="chapter-lede">Every ordering needs a ruler. Warp's is brutally simple — one node per construct — and its integrity is defended in two places you might not expect.</p>
+
+  <p>"Simplest first" only means something once <em>simple</em> is a number. Warp's measure is <strong>description length</strong> (DL): count one for every syntactic construct in the term — every <code>lam</code>, <code>pi</code>, application, variable, universe, constructor, <code>let</code>, <code>elim</code>, and every piece of a <code>data</code> declaration. <span class="kern">kernel.py · count_nodes()</span>. That last clause matters: declarations are terms (Chapter 5), so a sampled datatype is priced by the same ruler as everything else — a type definition is not free context, it's part of the description.</p>
+  <p>Why care so much about a node count? Because in a generator, <strong>the measure is the prior</strong>. Enumeration presents candidates in DL order; sampling (Chapter 13) draws with probability decaying geometrically in DL. Whatever the ruler undercounts becomes free and floods the output; whatever it overcounts vanishes. A simplicity prior is a claim about what "typical" data looks like, and Warp's claim is the minimum-description-length one: a program's weight should track the cost of writing it down.</p>
+
+  <h3>Two places the ruler is defended</h3>
+  <p><strong>No literal loophole.</strong> In most languages, <code>7</code> and <code>7000000</code> cost the same to write. Under a DL prior that's a subsidy: huge constants would be as "simple" as small ones. Warp refuses: a numeral is its constructor tree, so <code>7</code> costs 8 nodes and <code>7000000</code> costs 7,000,001. Expensive big numbers aren't a bug — they're the claim that magnitude is complexity, <em>under the unary representation</em>. And representation is a modelling choice, not a stipulation: declare a binary-digits datatype and its numerals cost O(log n); the prior prices whichever representation you actually use. Warp's predecessor (Weft) needed a special per-digit literal rule in the kernel to get this effect; in Warp it's a theorem about a library choice.</p>
+  <p><strong>Sharing is real, so the prior must see it.</strong> Consider a term that uses the same expensive subterm three times. As a tree it pays three times; as a program with a local name it pays once plus three cheap references. Which is the "true" complexity? Program-length complexity — the Kolmogorov-flavored notion MDL descends from — says the shared spelling: descriptions may name and reuse. <code>let</code> is how Warp's prior agrees. Binding a subterm once and referencing it by a 1-node variable moves the measure from <em>tree size</em> toward <em>DAG size</em>. A striking corollary, embraced deliberately: iterated-doubling terms describe values of size 2ⁿ in O(n) nodes — so evaluation is guarded by fuel, not by any pretense that term size bounds work.</p>
+  <p>Here is sharing surfacing in the wild — a sampler run over an uninterpreted signature (Chapter 14 explains <code>--postulate</code>); note <code>k1.0</code>, bound once and used three times:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; F F)' --samples 6 --seed 2 --postulate 'F=U0' --postulate 'fadd=(-&gt; F F F)' --postulate 'e=F' --use ''</span>
+<span class="dim">#002</span> <span class="dim">[32 nodes]</span>  (lam (x0) (fadd (let (k1.0 (fadd (fadd (fadd x0 x0) x0) (fadd x0 x0)))
+                        (fadd (fadd k1.0 k1.0) k1.0)) x0))</div>
+  <p>The generator's <code>let</code> discipline keeps the ruler unambiguous. It emits <code>let</code> only in <strong>maximal-sharing form</strong>: the bound value must be a non-variable <em>inferable</em> term (an application spine — Chapter 7 said why nothing else can be inferred), and the body must use the name at least twice. An unused let is dead code; a single-use let always loses to inlining by exactly one node. Ruling both out means no term ever has two competing generated spellings of trivially equal cost — <code>let</code> appears precisely where sharing genuinely pays. <span class="kern">generate.py · enum_lets(), count_uses()</span></p>
+  <p>One special price remains — motives are charged 1 node when mechanically derived from the goal — but it belongs to the proof-search story, so it waits for Chapter 12.</p>
+
+  <div class="frame" id="dlcounter">
+    <span class="frame-label">Interactive · the ruler itself</span>
+    <p style="margin-top:0">Type any goal-syntax term and get its node count, computed by the same rules as <code>count_nodes</code> (numerals expand to constructor trees; <code>-&gt;</code> desugars to <code>pi</code>):</p>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+      <input type="text" id="dl-input" value="(lam (x0) (add x0 x0))" style="flex:1; min-width: 240px; font-family: var(--mono); font-size: 0.8rem;" aria-label="term to measure">
+      <button class="primary" id="dl-go">Count</button>
+    </div>
+    <div style="margin-top:0.6rem; display:flex; gap:0.4rem; flex-wrap:wrap;">
+      <button class="dl-preset">7</button>
+      <button class="dl-preset">(pair 2 refl)</button>
+      <button class="dl-preset">(lam (x0) (suc x0))</button>
+      <button class="dl-preset">(-&gt; Nat (-&gt; Nat Nat))</button>
+      <button class="dl-preset">(data Color (red) (green) (blue))</button>
+      <button class="dl-preset">(let (k (add 2 2)) (mul k k))</button>
+    </div>
+    <div class="term" id="dl-out" style="margin-bottom:0; min-height:3.2em;"></div>
+  </div>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Without the widget: what is the DL of <code>(lam (x0) (add x0 x0))</code>? Remember application is binary — <code>(add a b)</code> is <code>((add a) b)</code>.</p>
+    <div class="opts">
+      <button class="opt">4 — lam, add, x0, x0</button>
+      <button class="opt">6 — lam, two application nodes, and three variables</button>
+      <button class="opt">5 — lam, one application, three variables</button>
+    </div>
+    <div class="expl">Six: the lambda (1), the curried application <code>((add x0) x0)</code> contributing two <code>app</code> nodes (2), and the variables <code>add</code>, <code>x0</code>, <code>x0</code> (3). Library names are variables — one node — which is itself a prior decision: a rich <code>--use</code> vocabulary makes everything built from it cheaper. Chapter 15 turns that into a dataset-design knob.</div>
+  </div>
+</section>
+
+<section class="chapter" id="ch11">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 11</p>
+  <h2 class="chapter-title">Enumeration</h2>
+  <p class="chapter-lede">At every goal, only a handful of moves are even grammatical. The enumerator's whole art is reading them off the goal's head — and never trying anything else.</p>
+
+  <p>You've now watched a dozen enumerations. This chapter is how they work — and the answer is smaller than you'd guess. The enumerator asks one question of the goal: <em>what is your head?</em> Each head licenses a short, fixed menu of <strong>productions</strong>: <span class="kern">generate.py · _enum_at()</span></p>
+  <div class="tablewrap"><table>
+    <tr><th>Goal head</th><th>Productions</th></tr>
+    <tr><td><strong>Pi</strong></td><td>a lambda, then recurse inside (the only move — Chapter 3)</td></tr>
+    <tr><td><strong>datatype</strong></td><td>its constructors, fields enumerated left-to-right against their (dependent) types</td></tr>
+    <tr><td><strong>universe</strong></td><td>in-scope base types; Pi types (domain, then codomain <em>with the domain's variable in scope</em>)</td></tr>
+    <tr><td><em>any goal</em></td><td>in-scope variables of matching type; application spines of in-scope functions; eliminations of in-scope data; <code>let</code> in maximal-sharing form</td></tr>
+  </table></div>
+  <p>That's the entire grammar of the search space. Enumeration then runs sizes 1, 2, 3, … and at each size generates every production whose parts can be budgeted to fit — so output is exhaustive in DL order by construction. Three refinements do the heavy lifting:</p>
+  <p><strong>Generate-and-check at indexed goals.</strong> For a constructor of an indexed family (Chapter 8), candidate fields are enumerated first, then the result indices are evaluated and compared with the goal's — mismatches discarded. No unification machinery; the checker's own veto is the filter. This is the deliberate tractability trade: where the goal is plain data the veto never fires and enumeration is cheap; where the goal is a theorem (<code>Id</code>'s index check is maximally picky) the same veto makes the search honest. The cost lands exactly where the difficulty is.</p>
+  <p><strong>Spines, pruned.</strong> Application spines — <code>(add x0 1)</code>, <code>(mul (add x0 x0) 2)</code> — are enumerated head-first: pick an in-scope function, enumerate arguments recursively, accept when the final type converts to the goal. One cheap test avoids most dead ends: saturate the head's type with dummies and compare <em>heads</em> — a spine ending in <code>Nat</code> can never meet a <code>Bool</code> goal, so no argument enumeration is even attempted. <span class="kern">generate.py · head_compatible()</span></p>
+  <p><strong>Memoization by scope, not just by goal.</strong> Results are cached per (goal, size, <em>scope signature</em>) — the signature includes the types of everything in scope and the <em>definitions</em> of let-bound values, since a transparent definition (Chapter 7) can change what typechecks. Sub-searches repeat massively across sizes; the cache is what makes exhaustive search practical. <span class="kern">generate.py · enum_at(), Scope.sig</span></p>
+
+  <div class="frame" id="explorer">
+    <span class="frame-label">Interactive · enumeration explorer</span>
+    <p style="margin-top:0">Every run below is genuine output. Pick a goal; read the productions back out of the results — lambdas at Pis, constructors at data, spines and elims from scope:</p>
+    <select id="exp-select" aria-label="choose a goal" style="max-width:100%"></select>
+    <div class="term" id="exp-out" style="margin-bottom:0"></div>
+  </div>
+
+  <div class="aside"><span class="smallcaps">A generativity fine-print</span><br>
+  Generativity (Chapter 5) sets a trap here that the generator must actively defuse. Motive synthesis works by quoting the goal back to syntax and re-evaluating it — but re-evaluating a <code>data</code> form mints a <em>fresh</em> type that no longer matches the goal-local one, so a motive targeting a goal-declared datatype would always be rejected, and eliminations <em>into</em> such types would be silently unreachable (this was a real bug, found while writing this chapter). The cure is the same one the prelude uses for its own types: every goal-local declaration is hoisted to a hidden root-scope name and <em>registered</em>, making readback identity-preserving — quote emits the name, and the name evaluates to the original type. <span class="kern">generate.py · register_local_data()</span>. One honest residue remains: a declaration that closes over a <em>locally bound</em> variable (a <code>data</code> under a binder that uses it) has no stable global name, can't be hoisted, and keeps the old behavior — no eliminations into it are generated.</div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 11.1</span>Feel the vocabulary knob</summary>
+    <p>Enumerate <code>(-&gt; Nat Nat)</code> twice — once with <code>--use ''</code> and once with the default exposure (<code>add, mul, Nat, Bool</code>) — to 10 inhabitants each. Watch spines appear in the second run (<code>(lam (x0) (add x0 x0))</code> at DL 6 and friends) that are unreachable from scratch at that size. The library is part of the prior.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 11.2</span>Break the pruner (fail to)</summary>
+    <p>Why does the enumerator never attempt <code>(lam (x0) (add …))</code> against the goal <code>(-&gt; Nat Bool)</code>? Answer: <code>add</code>'s saturated result head is <code>Nat</code>; the goal body's head is <code>Bool</code>; <code>head_compatible</code> vetoes the spine before any arguments are tried. Confirm no <code>add</code> ever appears: <code>python3 generate.py --goal '(-&gt; Nat Bool)' --enumerate 12</code>.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch12">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 12</p>
+  <h2 class="chapter-title">Proof search for free</h2>
+  <p class="chapter-lede">Nothing in the enumerator knows what a theorem is. Add one pricing rule for motives, and the same machine that lists functions starts discovering induction proofs.</p>
+
+  <p>Chapter 9 left a cliffhanger: <code>add 0 k = k</code> is free (computation sees it), but <code>add k 0 = k</code> is <em>stuck</em> — true, yet invisible to the evaluator, because <code>add</code> recurses on the unknown <code>k</code>. Every proof of it must do induction: eliminate <code>k</code>, prove the base, prove the step given the induction hypothesis. Chapter 6's <code>elim</code> has everything needed… except one awkward piece of pricing.</p>
+
+  <h3>The motive problem</h3>
+  <p>To eliminate <code>k</code> when the goal is <code>(Id Nat (add k 0) k)</code>, the motive must be "the goal, with <code>k</code> abstracted out": <code>(lam (m) (Id Nat (add m 0) m))</code>. That's a large term — and enumerated from scratch it would cost its full size, pushing routine induction proofs absurdly deep into the search order. But notice what the motive actually <em>is</em>: the goal you already wrote down, with some occurrences of the scrutinee replaced by a hole. The information content isn't the term — it's <em>which occurrences to abstract</em>.</p>
+  <p>So the generator synthesizes motive candidates by <strong>goal abstraction</strong>: take the goal, take the set of occurrences of the scrutinee (and, for indexed scrutinees, its index values), and for every subset of those occurrence-slots, abstract that subset into motive variables. The empty subset is the constant motive (Chapter 6's boring case); the full subset is complete generalization; the subsets in between are the classic "generalize before you induct" moves, including the partial ones proof texts teach as an art. Unsound choices are cheap to reject — the candidate simply fails to typecheck against the motive type. Each surviving candidate is charged <strong>one node</strong>, because one abstraction choice is one decision, the goal itself having already been paid for. Free-form motives — enumerated at the motive type like any other term — remain available at full price, so nothing is lost, and at larger budgets the enumerator really does propose motives no abstraction of the goal could produce. <span class="kern">generate.py · abstraction_motives(), enum_elims()</span></p>
+
+  <h3>Watching it work</h3>
+  <p>With motives priced, "proof search" is nothing at all: enumerate the theorem type. You have already read the discovered <code>sym</code> (Chapter 9) — goal abstraction produced its motive by abstracting the index <code>b</code>. The induction showcase, found in well under a second:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (k Nat) (Id Nat (add k 0) k))' --enumerate 1 --use 'Nat' --max-size 26</span>
+<span class="dim">#000</span> <span class="dl">[DL 17]</span>  (lam (x0) (elim x0
+    (lam (x1.s) (Id Nat (elim x1.s (lam (%1) Nat) (suc =&gt; (lam (%1 %2) (suc %2))) (zero =&gt; 0)) x1.s))
+    (suc =&gt; (lam (x1 x2) (elim x1 …
+        (suc =&gt; (lam (x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat (suc (suc …)) (suc i5.0))) (refl =&gt; refl)))) …)))
+    (zero =&gt; refl)))
+           refl refl refl refl refl refl refl refl</div>
+  <p>Read the skeleton, not the noise: induction on <code>x0</code> (the outer <code>elim</code>); a motive that is the goal with <code>k</code> abstracted — the inlined <code>add</code> is why it looks bulky; base case <code>refl</code> (at <code>zero</code>, computation takes over — Chapter 9's checkpoint); and a step case that <em>rewrites by the induction hypothesis</em> using a J-elimination (the inner <code>elim x4 … (refl =&gt; refl)</code>), a move nobody taught it. The tabulation row at the bottom is the proof <em>running</em>: at every input it computes to <code>refl</code>, as a proof-by-induction must. This proof's tree size is far above 17 — the DL discount is the motive rule making induction affordable, which is the entire point.</p>
+  <p>Note also what an honest engine does when a goal is false or out of reach: Chapter 4's <code>Empty</code> search returned <em>no inhabitants of size ≤ 9</em>. There is no "failed" state distinct from "not found at this budget" — semidecidability worn openly. Chapter 15 turns even that into a dataset feature (hard-negative mining by budget).</p>
+
+  <div class="frame quiz" data-answer="0">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Goal abstraction for <code>sym</code> abstracted occurrences of the <em>index</em> <code>b</code> from the goal <code>(Id Nat b a)</code>… but wait — the goal mentions <code>b</code> once and <code>a</code> once. Why doesn't the enumerator also need to abstract <code>a</code>?</p>
+    <div class="opts">
+      <button class="opt">Because <code>a</code> isn't the scrutinee or one of its indices — it stays fixed, and the motive may mention it freely</button>
+      <button class="opt">It does — the motive abstracts every variable in the goal</button>
+      <button class="opt">Because <code>a</code> and <code>b</code> are definitionally equal once the proof is <code>refl</code></button>
+    </div>
+    <div class="expl">The motive's job (Chapter 6) is to express how the result type varies <em>with the thing being eliminated</em> — here the proof <code>p : Id Nat a b</code>, whose telescope is its index <code>b</code> plus the proof itself. <code>a</code> is a bystander; motives close over bystanders like any lambda closes over its environment. The abstraction-slot set is exactly {occurrences of <code>b</code>'s value, occurrences of the scrutinee} — small, finite, and priced at one node per choice.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 12.1</span>The free direction, priced</summary>
+    <p>Predict the DL of the least proof of <code>(pi (k Nat) (Id Nat (add 0 k) k))</code> — then run it. Answer: DL 2 — <code>(lam (x0) refl)</code>. One direction of a symmetric-looking fact costs 2, the other 17. Structural recursion has a grain; Chapter 15 exploits exactly this asymmetry to grade dataset difficulty.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 12.2</span>Your first discovered theorem</summary>
+    <p>Ask for <code>(pi (n Nat) (Id Nat (mul 1 n) n))</code> with <code>--use 'Nat'</code> and a generous <code>--max-size</code>. Before running, decide: is this the free direction or the induction direction? (Hint: <code>mul 1 n</code> unfolds to <code>add n (mul 0 n)</code> → <code>add n 0</code> — the <em>stuck</em> one. Expect induction.)</p>
+  </details>
+</section>

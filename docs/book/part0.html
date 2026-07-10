@@ -1,0 +1,381 @@
+<title>The Warp Book — Weaving Every Program</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --ground: #f6f4ee;
+  --surface: #eeebe0;
+  --panel: #fbfaf6;
+  --ink: #22262f;
+  --muted: #6d7078;
+  --line: #ddd8c9;
+  --indigo: #35428e;
+  --indigo-bright: #4457b8;
+  --indigo-deep: #252e5e;
+  --madder: #9c4038;
+  --thread-a: rgba(53, 66, 142, 0.55);
+  --thread-b: rgba(53, 66, 142, 0.18);
+  --term-bg: #20242e;
+  --term-ink: #e9e6da;
+  --term-dim: #8d93a5;
+  --term-accent: #a9b8ff;
+  --term-good: #9ed49b;
+  --cell-on: #35428e;
+  --cell-off: #e7e3d4;
+  --code-bg: rgba(53, 66, 142, 0.07);
+  --serif: 'Iowan Old Style', 'Palatino Nova', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  --sans: 'Avenir Next', Avenir, 'Segoe UI', 'Helvetica Neue', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #14161d;
+    --surface: #1a1d27;
+    --panel: #191c25;
+    --ink: #e5e1d5;
+    --muted: #9a97a3;
+    --line: #2d3040;
+    --indigo: #93a5f5;
+    --indigo-bright: #a9b8ff;
+    --indigo-deep: #c6cfff;
+    --madder: #e08a80;
+    --thread-a: rgba(147, 165, 245, 0.5);
+    --thread-b: rgba(147, 165, 245, 0.14);
+    --term-bg: #10121a;
+    --term-ink: #e0ddd1;
+    --term-dim: #7d8296;
+    --term-accent: #a9b8ff;
+    --term-good: #9ed49b;
+    --cell-on: #93a5f5;
+    --cell-off: #23262f;
+    --code-bg: rgba(147, 165, 245, 0.10);
+  }
+}
+:root[data-theme="light"] {
+  --ground: #f6f4ee; --surface: #eeebe0; --panel: #fbfaf6; --ink: #22262f;
+  --muted: #6d7078; --line: #ddd8c9; --indigo: #35428e; --indigo-bright: #4457b8;
+  --indigo-deep: #252e5e; --madder: #9c4038;
+  --thread-a: rgba(53,66,142,.55); --thread-b: rgba(53,66,142,.18);
+  --term-bg: #20242e; --term-ink: #e9e6da; --term-dim: #8d93a5; --term-accent: #a9b8ff;
+  --term-good: #9ed49b; --cell-on: #35428e; --cell-off: #e7e3d4; --code-bg: rgba(53,66,142,.07);
+}
+:root[data-theme="dark"] {
+  --ground: #14161d; --surface: #1a1d27; --panel: #191c25; --ink: #e5e1d5;
+  --muted: #9a97a3; --line: #2d3040; --indigo: #93a5f5; --indigo-bright: #a9b8ff;
+  --indigo-deep: #c6cfff; --madder: #e08a80;
+  --thread-a: rgba(147,165,245,.5); --thread-b: rgba(147,165,245,.14);
+  --term-bg: #10121a; --term-ink: #e0ddd1; --term-dim: #7d8296; --term-accent: #a9b8ff;
+  --term-good: #9ed49b; --cell-on: #93a5f5; --cell-off: #23262f; --code-bg: rgba(147,165,245,.10);
+}
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.72;
+  margin: 0;
+}
+* { box-sizing: border-box; }
+
+/* ---------- shell: sidebar + column ---------- */
+.shell { display: flex; min-height: 100vh; }
+nav.toc {
+  width: 264px; flex: none;
+  position: sticky; top: 0; align-self: flex-start;
+  max-height: 100vh; overflow-y: auto;
+  padding: 2rem 1.4rem 3rem 1.6rem;
+  border-right: 1px solid var(--line);
+  font-family: var(--sans); font-size: 0.82rem; line-height: 1.5;
+}
+nav.toc .toc-title {
+  font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+  font-size: 0.7rem; color: var(--muted); margin: 0 0 1rem;
+}
+nav.toc .toc-part {
+  margin: 1.1rem 0 0.35rem;
+  font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--indigo); font-weight: 600;
+}
+nav.toc a {
+  display: block; color: var(--ink); text-decoration: none;
+  padding: 0.16rem 0.4rem; border-radius: 4px;
+}
+nav.toc a:hover { background: var(--code-bg); color: var(--indigo-bright); }
+nav.toc a .n { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 0.4em; }
+main { flex: 1; min-width: 0; }
+.col { max-width: 47rem; margin: 0 auto; padding: 0 1.4rem; }
+@media (max-width: 1080px) {
+  nav.toc { display: none; }
+}
+
+/* ---------- typography ---------- */
+h1, h2, h3, h4 { font-family: var(--serif); line-height: 1.2; text-wrap: balance; }
+h2.chapter-title { font-size: 2rem; font-weight: 600; margin: 0.4rem 0 0.2rem; }
+h3 { font-size: 1.22rem; margin: 2.4rem 0 0.6rem; font-weight: 600; }
+h4 { font-size: 1rem; margin: 1.8rem 0 0.4rem; }
+p { margin: 0.9rem 0; }
+a { color: var(--indigo-bright); }
+strong { font-weight: 650; }
+.mut { color: var(--muted); }
+hr { border: none; border-top: 1px solid var(--line); margin: 2.5rem 0; }
+::selection { background: var(--thread-b); }
+
+code {
+  font-family: var(--mono); font-size: 0.84em;
+  background: var(--code-bg); padding: 0.08em 0.32em; border-radius: 4px;
+}
+pre {
+  background: var(--code-bg);
+  border-left: 3px solid var(--indigo);
+  padding: 0.85rem 1rem; border-radius: 0 6px 6px 0;
+  overflow-x: auto; line-height: 1.55;
+}
+pre code { background: none; padding: 0; font-size: 0.83rem; }
+
+/* terminal blocks: real tool output, dark in both themes */
+.term {
+  background: var(--term-bg); color: var(--term-ink);
+  font-family: var(--mono); font-size: 0.8rem; line-height: 1.6;
+  border-radius: 8px; padding: 0.9rem 1.1rem; overflow-x: auto;
+  margin: 1.1rem 0;
+  white-space: pre;
+}
+.term .cmd { color: var(--term-accent); }
+.term .dim { color: var(--term-dim); }
+.term .dl  { color: var(--term-good); }
+.term .hot { color: #f0b46e; }
+
+/* ---------- chapter openers ---------- */
+.chapter {
+  margin-top: 4.5rem; padding-top: 2.2rem;
+}
+.chapter-band {
+  height: 14px; border-radius: 2px; margin-bottom: 1.6rem;
+  background:
+    repeating-linear-gradient(90deg,
+      var(--thread-a) 0 3px, transparent 3px 9px,
+      var(--thread-b) 9px 12px, transparent 12px 18px);
+}
+.chapter-eyebrow {
+  font-family: var(--sans); font-size: 0.72rem; font-weight: 600;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--indigo);
+}
+.chapter-lede {
+  font-size: 1.08rem; color: var(--muted); font-style: italic;
+  margin-top: 0.5rem; max-width: 40rem;
+}
+
+/* ---------- panels / widgets ---------- */
+.frame {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem 1.2rem;
+  margin: 1.6rem 0;
+  box-shadow: 0 1px 3px rgba(20, 24, 46, 0.05);
+}
+.frame-label {
+  font-family: var(--sans); font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--indigo);
+  display: inline-block; margin-bottom: 0.6rem;
+}
+.frame-label.try { color: var(--madder); }
+
+button, select, input[type=text] {
+  font-family: var(--sans); font-size: 0.83rem;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 0.38rem 0.75rem;
+}
+button { cursor: pointer; font-weight: 600; }
+button:hover { border-color: var(--indigo); color: var(--indigo-bright); }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--indigo-bright); outline-offset: 2px;
+}
+button.primary { background: var(--indigo); color: var(--ground); border-color: var(--indigo); }
+button.primary:hover { background: var(--indigo-bright); color: var(--ground); }
+button:disabled { opacity: 0.45; cursor: default; }
+
+/* quiz */
+.quiz .q { font-weight: 600; margin: 0.2rem 0 0.7rem; }
+.quiz .opts { display: flex; flex-direction: column; gap: 0.45rem; }
+.quiz .opt {
+  text-align: left; font-family: var(--serif); font-size: 0.92rem;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 7px; padding: 0.5rem 0.8rem; font-weight: 400;
+}
+.quiz .opt code { font-size: 0.8em; }
+.quiz .opt:hover { border-color: var(--indigo); }
+.quiz .opt.right { border-color: var(--term-good); background: rgba(110, 170, 110, 0.12); }
+.quiz .opt.wrong { border-color: var(--madder); background: rgba(156, 64, 56, 0.08); }
+.quiz .expl {
+  display: none; margin-top: 0.8rem; padding: 0.7rem 0.9rem;
+  border-left: 3px solid var(--indigo); background: var(--code-bg);
+  border-radius: 0 6px 6px 0; font-size: 0.92rem;
+}
+.quiz.answered .expl { display: block; }
+
+/* exercises */
+details.exercise {
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 0.7rem 1rem; margin: 0.9rem 0; background: var(--panel);
+}
+details.exercise summary {
+  cursor: pointer; font-weight: 600; font-size: 0.95rem;
+  font-family: var(--sans);
+}
+details.exercise summary .tag {
+  font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--madder); margin-right: 0.55em; font-weight: 700;
+}
+details.exercise[open] summary { margin-bottom: 0.5rem; }
+
+/* woven grid swatches */
+.swatchrow { display: flex; flex-wrap: wrap; gap: 1.1rem; margin: 1rem 0; }
+.swatch { text-align: center; }
+.swatch .weave {
+  display: grid; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+}
+.swatch .weave i {
+  width: 13px; height: 13px; border-radius: 2px; display: block;
+}
+.swatch .weave i.on  { background: var(--cell-on); }
+.swatch .weave i.off { background: var(--cell-off); }
+.swatch figcaption {
+  font-family: var(--mono); font-size: 0.62rem; color: var(--muted);
+  margin-top: 0.45rem; max-width: 150px;
+}
+
+/* tables */
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin: 1.1rem 0; }
+th, td { text-align: left; padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+td code { white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+
+/* hero */
+header.hero {
+  padding: 4.2rem 1.4rem 3rem;
+  background:
+    repeating-linear-gradient(90deg,
+      var(--thread-b) 0 2px, transparent 2px 14px),
+    linear-gradient(180deg, var(--surface), var(--ground));
+  border-bottom: 1px solid var(--line);
+}
+.hero-inner { max-width: 47rem; margin: 0 auto; }
+.hero-eyebrow {
+  font-family: var(--sans); font-size: 0.74rem; font-weight: 700;
+  letter-spacing: 0.22em; text-transform: uppercase; color: var(--indigo);
+}
+h1.hero-title {
+  font-size: clamp(2.5rem, 6vw, 3.6rem); font-weight: 600;
+  margin: 0.6rem 0 0.4rem; letter-spacing: -0.01em;
+}
+.hero-sub {
+  font-size: 1.14rem; font-style: italic; color: var(--muted);
+  max-width: 37rem; margin: 0 0 1.8rem;
+}
+.loom {
+  background: var(--term-bg); border-radius: 10px;
+  padding: 1rem 1.2rem; font-family: var(--mono); font-size: 0.78rem;
+  color: var(--term-ink); line-height: 1.65;
+  min-height: 15.5em; overflow: hidden; position: relative;
+}
+.loom .head { color: var(--term-dim); }
+.loom .row .idx { color: var(--term-dim); }
+.loom .row .dl { color: var(--term-good); }
+.loom .row .ty { color: var(--term-accent); }
+.loom-note {
+  font-family: var(--sans); font-size: 0.75rem; color: var(--muted);
+  margin-top: 0.6rem; display: flex; gap: 0.8rem; align-items: center;
+}
+.smallcaps {
+  font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted); font-weight: 600;
+}
+
+/* aside/margin notes */
+.aside {
+  border-left: 3px solid var(--madder);
+  background: rgba(156, 64, 56, 0.06);
+  padding: 0.7rem 1rem; margin: 1.2rem 0; border-radius: 0 6px 6px 0;
+  font-size: 0.94rem;
+}
+:root[data-theme="dark"] .aside { background: rgba(224, 138, 128, 0.08); }
+.aside .smallcaps { color: var(--madder); }
+
+.kern {
+  font-family: var(--mono); font-size: 0.72rem; color: var(--muted);
+}
+
+footer.book-end {
+  margin: 5rem 0 0; padding: 2.5rem 1.4rem 3.5rem;
+  border-top: 1px solid var(--line);
+  text-align: center; font-family: var(--sans); font-size: 0.8rem; color: var(--muted);
+}
+</style>
+
+<div class="shell">
+<nav class="toc" aria-label="Table of contents">
+  <p class="toc-title">The Warp Book</p>
+  <div class="toc-part">Part I · The Idea</div>
+  <a href="#ch1"><span class="n">1</span>Every type is a dataset</a>
+  <a href="#ch2"><span class="n">2</span>A ten-minute tour</a>
+  <div class="toc-part">Part II · The Language</div>
+  <a href="#ch3"><span class="n">3</span>Functions, from the ground up</a>
+  <a href="#ch4"><span class="n">4</span>Types are programs: universes</a>
+  <a href="#ch5"><span class="n">5</span>Data from one mechanism: mu</a>
+  <a href="#ch6"><span class="n">6</span>One eliminator: elim</a>
+  <a href="#ch7"><span class="n">7</span>The judge: checking &amp; evaluation</a>
+  <a href="#ch8"><span class="n">8</span>Dependency arrives: indexed types</a>
+  <a href="#ch9"><span class="n">9</span>Equality is a datatype: Id and J</a>
+  <div class="toc-part">Part III · The Ruler</div>
+  <a href="#ch10"><span class="n">10</span>Description length</a>
+  <div class="toc-part">Part IV · The Loom</div>
+  <a href="#ch11"><span class="n">11</span>Enumeration</a>
+  <a href="#ch12"><span class="n">12</span>Proof search for free</a>
+  <a href="#ch13"><span class="n">13</span>Sampling under the prior</a>
+  <a href="#ch14"><span class="n">14</span>Enumerating everything</a>
+  <a href="#ch15"><span class="n">15</span>Recipes for datasets</a>
+  <div class="toc-part">Appendices</div>
+  <a href="#appA"><span class="n">A</span>Syntax reference</a>
+  <a href="#appB"><span class="n">B</span>The typing rules</a>
+  <a href="#appC"><span class="n">C</span>CLI reference</a>
+  <a href="#appD"><span class="n">D</span>Prelude catalogue</a>
+  <a href="#appE"><span class="n">E</span>Kernel map</a>
+  <a href="#appF"><span class="n">F</span>Glossary</a>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="hero-inner">
+    <p class="hero-eyebrow">A working programmer's guide to a dependently typed data engine</p>
+    <h1 class="hero-title">The Warp Book</h1>
+    <p class="hero-sub">How one small type theory enumerates every program it can express — and why that is a machine for synthetic data, and for proofs.</p>
+    <div class="loom" id="loom" aria-label="Live enumeration of well-typed programs">
+      <div class="head">$ python3 generate.py --goal '(data W (mk (A U0) (a A)))' --enumerate 100</div>
+      <div class="head">enumerating every well-typed program, paired with its type, simplest first…</div>
+      <div id="loom-rows"></div>
+    </div>
+    <div class="loom-note">
+      <button id="loom-replay">Replay</button>
+      <span>Real output. Chapter 14 explains why <em>one goal type</em> makes the whole language enumerable.</span>
+    </div>
+  </div>
+</header>
+
+<div class="col">
+
+<section class="chapter" id="preface">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Preface</p>
+  <h2 class="chapter-title">How to read this book</h2>
+  <p>This book teaches <strong>Warp</strong>: a small dependently typed language whose entire purpose is to <em>enumerate or sample the inhabitants of any type</em>, in order of simplicity. It assumes you are a programmer. It does not assume you know what a dependent type, an eliminator, a universe, or a motive is — every one of those words gets built up from things you already know, and every concept is demonstrated with a real run of the actual tool. No output in this book is invented; everything after a <code>$</code> was produced by <code>generate.py</code> from the Warp repository.</p>
+  <p>Warp is implemented in about two thousand lines of dependency-free Python across four files: <code>kernel.py</code> (the type theory), <code>prelude.py</code> (the standard library — which, as you'll see, is shockingly small because almost nothing is built in), <code>generate.py</code> (the enumerator and sampler), and <code>tests.py</code>. Where a concept lives in the code, the book says so in a note like this: <span class="kern">kernel.py · check()</span>. You are encouraged to read along in the source; none of it is long.</p>
+  <p><strong>The name.</strong> On a loom, the <em>warp</em> is the set of threads held in tension, through which the <em>weft</em> is woven. Warp is the successor to a language called Weft, and the metaphor is honest: the type system holds the space of programs in tension, and the generator passes through it, row by row, weaving out every cloth the threads permit. That image — every possible cloth, in order of simplicity — is the whole book in one sentence.</p>
+  <p>Interludes marked <span class="smallcaps" style="color:var(--madder)">Try it</span> are commands to run yourself. Quizzes are answered by clicking; predictions made before revealing are worth ten explanations. Exercises come with hidden solutions. Part I says why the language exists. Part II builds the type theory from simply typed functions upward. Part III explains the simplicity prior. Part IV is the payoff: the enumerator, the proof search, the sampler, and the trick that turns the entire language into a single enumerable dataset.</p>
+</section>

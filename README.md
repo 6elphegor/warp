@@ -12,6 +12,14 @@ sampler can draw a datatype and then draw inhabitants of it.
 Successor to [Weft](../weft). `LANGUAGE.md` has the full definition and
 design rationale; this file covers usage, the grammar, and examples.
 
+📖 **[The Warp Book](https://6elphegor.github.io/warp/)** — an
+interactive book-length introduction, written for programmers with no
+dependent-types background: the type theory built up from typed lambda
+calculus, the DL prior, the enumerator and sampler, and recipes for
+synthetic datasets, with live widgets over real generator output.
+(Source in `docs/book/`; the same page works opened locally from
+`docs/index.html`.)
+
 No dependencies beyond Python 3.
 
 ```sh

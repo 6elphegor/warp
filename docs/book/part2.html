@@ -1,0 +1,190 @@
+<section class="chapter" id="ch3">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 3</p>
+  <h2 class="chapter-title">Functions, from the ground up</h2>
+  <p class="chapter-lede">Warp's function layer is the typed lambda calculus you already half-know, with one syntactic surprise waiting at the type of a function.</p>
+
+  <p>Strip Warp of datatypes and universes and what remains is the <em>simply typed lambda calculus</em>: the minimal language of functions. There are variables, there are anonymous functions, and there is application:</p>
+  <pre><code>(lam (x) x)          ; the identity function
+(lam (x y) x)        ; curried: a function returning a function
+(f a b)              ; application, left-nested: ((f a) b)</code></pre>
+  <p>Two conventions to absorb. First, <strong>everything is curried</strong>. A "two-argument function" is a function that returns a function; <code>(lam (x y) e)</code> is sugar for <code>(lam (x) (lam (y) e))</code>, and <code>(f a b)</code> applies one argument at a time. Second, <strong>lambdas carry no type annotations</strong>. You write <code>(lam (x) x)</code>, never <code>(lam (x : Nat) x)</code>. How the checker copes without annotations is the subject of Chapter 7; for now, note that a bare lambda doesn't have a type by itself — it is checked <em>against</em> one.</p>
+
+  <h3>The type of a function is called Pi</h3>
+  <p>The type of functions from <code>A</code> to <code>B</code> is written the way you'd hope:</p>
+  <pre><code>(-&gt; A B)         ; functions from A to B
+(-&gt; A B C)       ; sugar for (-&gt; A (-&gt; B C)) — curried again</code></pre>
+  <p>But <code>-&gt;</code> is itself sugar. The real construct is:</p>
+  <pre><code>(pi (x A) B)     ; the type of functions taking x : A and returning B
+                 ; — where B may mention x</code></pre>
+  <p>Read <code>(pi (x A) B)</code> as "for each <code>x</code> of type <code>A</code>, a <code>B</code>". The novelty — the thing that makes this a <em>dependent</em> function type, and the hinge of the whole book — is that clause at the end: <strong>the return type may mention the argument</strong>. <code>(-&gt; A B)</code> is just <code>(pi (x A) B)</code> where <code>B</code> doesn't bother to use <code>x</code>.</p>
+  <p>Why would a return type mention an argument's <em>value</em>? Here is the example from the tour, now legible: <code>(pi (n Nat) (Fin (suc n)))</code> is the type of functions that take a number <code>n</code> and return an element of <code>Fin (suc n)</code> — the type of numbers strictly below <code>n + 1</code>. The return <em>type</em> is computed from the argument. No simply-typed language can say this; a dependently-typed one says it with the same arrow it uses for everything else. Chapter 8 does dependency properly; until then every Pi you meet will be an honest arrow.</p>
+
+  <div class="aside"><span class="smallcaps">For the typed-FP reader</span><br>
+  If you know Haskell or ML: <code>pi</code> generalizes both the ordinary arrow <em>and</em> <code>forall</code>. Haskell's <code>forall a. a -&gt; a</code> quantifies over types only, and its arrow never depends on values. Warp has one construct doing both jobs: <code>(pi (A U0) (-&gt; A A))</code> is the polymorphic identity's type — quantification over a type is just a Pi whose domain is the type of types (Chapter 4). There is no separate generics mechanism to learn.</div>
+
+  <h3>What the generator does at a function goal</h3>
+  <p>When the goal is a Pi, the generator has exactly one move: emit a lambda and continue inside with the argument in scope. <span class="kern">generate.py · _enum_at, 'VPi' case</span>. This means every generated function is <em>eta-long</em> — fully spelled out as <code>(lam (x) …)</code> rather than passed point-free — and it means function goals are cheap: the interesting choices all happen at the result type. You can see the discipline in any enumeration from Chapter 2: every inhabitant of <code>(-&gt; Nat Nat)</code> starts with <code>(lam (x0) …)</code>, and the variety lives in the body.</p>
+  <p>Variables, for the record, are the other primitive production: at any goal, any in-scope variable whose type matches is a 1-node inhabitant. That's why <code>(lam (x0) x0)</code> is a 2-node program — one <code>lam</code>, one variable — and why it is always the first inhabitant of <code>(-&gt; A A)</code> for any <code>A</code>.</p>
+
+  <details class="exercise"><summary><span class="tag">Exercise 3.1</span>Flipping arguments</summary>
+    <p>Predict the first inhabitant, and its DL, of <code>(-&gt; Nat (-&gt; Bool Nat))</code>. Then run:</p>
+    <pre><code>python3 generate.py --goal '(-&gt; Nat (-&gt; Bool Nat))' --enumerate 2 --use ''</code></pre>
+    <p>Answer: <code>(lam (x0 x1) x0)</code> at DL 3 — two lambda nodes plus the variable. (The constant-zero function ties at DL 3.) The typed variable <code>x1 : Bool</code> can't be returned where a <code>Nat</code> is wanted, and the generator never tries: variable productions are filtered by type.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch4">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 4</p>
+  <h2 class="chapter-title">Types are programs: universes</h2>
+  <p class="chapter-lede">In Warp there is no separate language of types. A type is an expression you can pass around, compute, and — crucially for a data engine — generate.</p>
+
+  <p>In most languages the type layer and the term layer are different languages with different grammars, one erased before run time. Warp collapses the distinction: <strong>types are terms</strong>. <code>Nat</code> is an expression. <code>(-&gt; Nat Bool)</code> is an expression. You can bind a type with a <code>let</code>, take one as a function argument, return one from a function.</p>
+  <p>Expressions have types — so what is the type of <code>Nat</code>? The answer is <code>U0</code>, pronounced "universe zero": the type of ordinary, small types. And because <code>U0</code> is itself an expression, it too has a type: <code>U1</code>. Which has type <code>U2</code>, and so on up a ladder that never ends and never cycles:</p>
+  <pre><code>Nat : U0        (-&gt; Nat Bool) : U0        U0 : U1        U1 : U2 …</code></pre>
+
+  <h3>Why a ladder and not a loop?</h3>
+  <p>The tempting shortcut is one universe with <code>Type : Type</code>. Warp refuses it, and the reason is not aesthetic. With <code>Type : Type</code> the type system becomes <em>inconsistent</em>: by a construction known as Girard's paradox, every type — including absurd ones — acquires an inhabitant. For a proof assistant that's embarrassing; for a data engine it is fatal in a specific, practical way. Warp's promise is that enumerating a theorem-type yields proofs, and that an <em>empty</em> type stays visibly empty:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'Empty' --enumerate 1 --max-size 9 --use ''</span>
+no inhabitants of size &lt;= 9 found</div>
+  <p>Under <code>Type : Type</code>, that search would eventually "succeed", and every proof dataset the engine ever produced would be mislabeled. The universe ladder is what makes "this goal has no inhabitants" a meaningful, trustworthy output. The discipline is called <strong>predicativity</strong>: each universe's types are built only from universes strictly below it, with two concrete rules — <code>U l : U (l+1)</code>, and a Pi type lives in the <em>maximum</em> of its domain's and codomain's universes. There is deliberately no "cumulativity" (a <code>U0</code> type is not automatically a <code>U1</code> type); keeping levels exact keeps the checker simple and the semantics honest. <span class="kern">kernel.py · infer(), 'pi' case</span></p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">The type <code>(pi (A U0) A)</code> — "for every small type A, a value of A" — is a perfectly grammatical type. (It had better be uninhabited: a value of <em>every</em> type is exactly what consistency forbids.) Which universe does this type itself live in?</p>
+    <div class="opts">
+      <button class="opt"><code>U0</code> — its body <code>A</code> is a small type</button>
+      <button class="opt"><code>U1</code> — the domain <code>U0</code> lives in <code>U1</code>, and Pi takes the max</button>
+      <button class="opt">It doesn't typecheck — you can't quantify over <code>U0</code></button>
+    </div>
+    <div class="expl">The domain is <code>U0</code>, and <code>U0 : U1</code>; the codomain <code>A : U0</code> contributes level 0; Pi takes the maximum, so the whole thing lives in <code>U1</code>. This is predicativity doing its job: a type that quantifies over all small types is not itself small, so it can never be fed to itself — which is precisely the knot that ties Girard's paradox.</div>
+  </div>
+
+  <h3>The payoff: type goals</h3>
+  <p>Because types are terms, <code>U0</code> is a legitimate goal, and "generate me some types" is not a special feature — it's the same enumerator pointed one level up:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U0' --enumerate 8</span>
+goal: U0   (exposed: add, mul, Nat, Bool)
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  Nat
+<span class="dim">#001</span> <span class="dl">[DL 1]</span>  Bool
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (-&gt; Nat Nat)
+<span class="dim">#003</span> <span class="dl">[DL 3]</span>  (-&gt; Nat Bool)
+<span class="dim">#004</span> <span class="dl">[DL 3]</span>  (-&gt; Bool Nat)
+<span class="dim">#005</span> <span class="dl">[DL 3]</span>  (-&gt; Bool Bool)
+<span class="dim">#006</span> <span class="dl">[DL 5]</span>  (-&gt; Nat (-&gt; Nat Nat))
+<span class="dim">#007</span> <span class="dl">[DL 5]</span>  (-&gt; Nat (-&gt; Nat Bool))</div>
+  <p>And <code>U1</code> enumerates <em>large</em> types — note the least inhabitant:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U1' --enumerate 3</span>
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  U0
+<span class="dim">#001</span> <span class="dl">[DL 3]</span>  (-&gt; U0 U0)
+<span class="dim">#002</span> <span class="dl">[DL 5]</span>  (-&gt; U0 (-&gt; U0 U0))</div>
+  <p>The simplest large type is <code>U0</code> itself — the ladder made visible. Hold this thought for Chapter 13, where sampling at <code>U0</code> starts <em>inventing datatypes</em>, and Chapter 14, where a goal that pairs "a type" with "a value of it" makes the entire language one dataset.</p>
+</section>
+
+<section class="chapter" id="ch5">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 5</p>
+  <h2 class="chapter-title">Data from one mechanism: mu</h2>
+  <p class="chapter-lede">Warp has no built-in booleans, numbers, lists, or pairs. It has one construct for declaring datatypes — and a standard library that uses it nine times.</p>
+
+  <p>Here is a Warp datatype declaration, in the surface syntax you feed to <code>--goal</code>:</p>
+  <pre><code>(data Color (red) (green) (blue))</code></pre>
+  <p>A declaration lists <strong>constructors</strong>; each constructor lists typed <strong>fields</strong>. That's a sum of products — the enum/variant/case-class you already know. The kernel calls the underlying construct <code>mu</code> (the traditional letter for least fixed points), and a declaration is an ordinary <em>term</em>: it can appear anywhere an expression can, including inline in a goal. Its type is a universe — a declaration <em>is</em> a type.</p>
+  <p>Recursion is where <code>mu</code> earns its keep. A field can be marked <code>rec</code>, meaning "another value of the type being declared". With that one marker, the naturals and lists stop being primitives:</p>
+  <pre><code>; from prelude.py — the entire definition of Nat
+(data Nat (zero)
+          (suc (n rec)))
+
+; lists of A (A bound outside): nil, or cons of a head and a rec tail
+(data List (nil)
+           (cons (x A) (xs rec)))</code></pre>
+  <p>A natural number is <code>zero</code> or the successor of a natural number. The numeral <code>3</code> that the tool prints is pure notation for <code>(suc (suc (suc zero)))</code> — a constructor tree, with a cost the prior will take seriously in Chapter 10. Constructing values uses <code>con</code> (with sugar for the common ones): <code>(con cons true nil)</code>, or just <code>(cons true nil)</code> in goal syntax.</p>
+
+  <h3>Two properties you get without asking</h3>
+  <p><strong>Strict positivity, by unwritability.</strong> Languages with expressive datatypes must ban "negative" recursion — types like <code>data Bad = MkBad (Bad -&gt; Bool)</code> whose constructor stores a <em>function out of</em> the type being defined. Such types let you write non-terminating programs (and, in a proof language, prove false things) without any visible loop. Most kernels ban them with a <em>positivity checker</em> — a program that inspects declarations, and whose bugs have historically been soundness bugs. Warp bans them structurally: a recursive position is written with the atomic marker <code>rec</code>, which is not a type expression and cannot sit under an arrow. <code>Bad</code> is not rejected; it is <em>unwritable</em>. The grammar is the checker.</p>
+  <p><strong>Generativity.</strong> Two textually identical declarations are <em>different types</em> — a datatype's identity is its declaration, not its spelling. <span class="kern">kernel.py · conv(), VMu case</span>. Nominal typing, in other words, which is what mainstream languages ship anyway. For a data engine it's a feature twice over: when the sampler invents datatypes (Chapter 13), each invention is a genuinely fresh goal even if it happens to be isomorphic to an old one. The one practical consequence: if a goal needs the same inline type twice, declare it once and name it with <code>let</code> —</p>
+  <pre><code>(let (C (data Color (red) (green) (blue)))
+  (-&gt; C C))            ; NOT (-&gt; (data Color …) (data Color …)):
+                       ; those would be two distinct Colors</code></pre>
+
+  <h3>The whole standard library</h3>
+  <p>Because <code>mu</code> plus <code>rec</code> is the entire data mechanism, <code>prelude.py</code> is a catalogue, not a compiler: <code>Unit</code> (one constructor, no fields), <code>Empty</code> (no constructors at all — the type with no values you met in Chapter 4), <code>Bool</code>, <code>Nat</code>, <code>Sig</code> (pairs — Chapter 8), <code>Id</code> (equality! — Chapter 9), <code>List</code>, <code>Vec</code>, <code>Fin</code> (Chapter 8 again). Nine declarations. Everything else is functions defined over them. Appendix D lists them all.</p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Description length counts one node per construct — <em>including</em> constructor applications. The numeral <code>3</code> abbreviates <code>(suc (suc (suc zero)))</code>. What does the value <code>3</code> cost?</p>
+    <div class="opts">
+      <button class="opt">1 node — it's one numeral token</button>
+      <button class="opt">4 nodes — three <code>suc</code>s and a <code>zero</code></button>
+      <button class="opt">3 nodes — one per unit of magnitude</button>
+    </div>
+    <div class="expl">Four: each <code>suc</code> is a node and so is <code>zero</code>. Check it against Chapter 2's output: <code>(pair 2 refl)</code> was DL 5 = one <code>pair</code> + three for the numeral <code>2</code> + one <code>refl</code>. Unary numbers being honestly expensive is a <em>policy</em>, and Chapter 10 defends it: if you want cheap big numbers, declare a positional number type — the prior prices representations, it doesn't privilege one.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 5.1</span>An inline enum of your own</summary>
+    <p>Enumerate the predicates on a three-element type:</p>
+    <pre><code>python3 generate.py --goal '(let (D (data Dir (north) (south) (east))) (-&gt; D Bool))' --enumerate 5 --use 'Bool'</code></pre>
+    <p>Expected: the two constant functions at DL 2, then the case analyses at DL 7 (three cases instead of <code>Bool</code>'s two — one node each). Try <code>(-&gt; D D)</code> too: identity and the three constants at DL 2, then case analyses whose motive prints as <code>D</code> itself — which works only because the generator registers goal-local declarations by name, a generativity subtlety Chapter 11 returns to.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch6">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 6</p>
+  <h2 class="chapter-title">One eliminator: elim</h2>
+  <p class="chapter-lede">Pattern matching, folds, and recursion are one construct — and because it is the only way to consume data, every Warp program terminates by construction.</p>
+
+  <p>Declaring data is half the story; the other half is using it. Warp has exactly one construct for consuming a datatype value, the <strong>eliminator</strong>:</p>
+  <pre><code>(elim scrutinee motive (case₁) (case₂) …)</code></pre>
+  <p>Squint and it's a <code>match</code>/<code>switch</code>: inspect the <em>scrutinee</em>, run the case for whichever constructor built it, with the constructor's fields in scope. Two upgrades distinguish it from the <code>match</code> you know, one small and one enormous.</p>
+  <p><strong>Upgrade 1 — recursion is included.</strong> For each <code>rec</code> field, the case additionally receives the result of <em>recursively eliminating that field</em> — an "induction hypothesis", delivered like an accumulator in a fold. Here is addition, the actual prelude definition, translated to surface syntax:</p>
+  <pre><code>(lam (m n)
+  (elim m (lam (_) Nat)          ; eliminate m; result type: Nat
+    (zero =&gt; n)                  ; m = zero:  return n
+    (suc  =&gt; (lam (k ih)         ; m = suc k: get k AND ih = k + n,
+                (suc ih)))))     ;            return suc (k + n)</code></pre>
+  <p>The <code>suc</code> case never calls anything: the recursive result <code>ih</code> arrives as an argument. <code>elim</code> at <code>Nat</code> <em>is</em> primitive recursion; at <code>List</code> it is <code>fold</code>; at <code>Bool</code> (no <code>rec</code> fields anywhere) it degenerates to <code>if</code>. Watch it compute — step through <code>add 2 3</code>:</p>
+
+  <div class="frame" id="stepper">
+    <span class="frame-label">Interactive · the eliminator, one step at a time</span>
+    <div class="term" id="stepper-view" style="margin:0.6rem 0; min-height:7.5em;"></div>
+    <div style="display:flex; gap:0.5rem; align-items:center;">
+      <button id="step-prev">‹ Back</button>
+      <button id="step-next" class="primary">Step ›</button>
+      <span id="step-count" class="smallcaps"></span>
+    </div>
+  </div>
+
+  <p><strong>Upgrade 2 — the motive.</strong> That second argument, <code>(lam (_) Nat)</code>, is the <em>motive</em>: a function computing <strong>the result type of the elimination, as a function of the value being inspected</strong>. For <code>add</code> it's constant — the answer is <code>Nat</code> whatever <code>m</code> is — and reads as noise. It stops being noise the moment types depend on values: eliminating a length-indexed vector can return a type that depends on the length; eliminating an equality proof (Chapter 9) <em>must</em> return a type that depends on the endpoints, and the motive is where that dependency is spelled. It also quietly explains the mystery syntax from Chapter 2's negation-that-wasn't: <code>(elim x0 (lam (x1.s) Bool) …)</code> — scrutinee, motive, cases. The <code>l</code> you'll see in kernel-level <code>elim</code> terms is just the universe the motive lands in. <span class="kern">kernel.py · infer_elim(), velim()</span></p>
+
+  <h3>Termination, by construction</h3>
+  <p>Now the payoff promised in Chapter 1. In Warp, <em>there is no other recursion</em>. No general <code>fix</code>, no named self-reference — the only way a computation revisits itself is the induction hypothesis of an <code>elim</code>, and that hypothesis is always computed on a <em>structurally smaller</em> value (a field of the scrutinee). Every chain of recursive calls descends a finite constructor tree, so every program halts. There is no termination checker to trust, appease, or find bugs in — non-termination is unwritable in exactly the way negative datatypes were unwritable in Chapter 5. What survives is everything expressible as structural recursion, which is more than it sounds: <code>add</code> and <code>mul</code> above; and the prelude builds comparison, <code>Vec</code> append, and all of Chapter 12's proofs from the same construct.</p>
+
+  <h3>Zero cases, and honest emptiness</h3>
+  <p>The degenerate cases are instructive. <code>elim</code> on <code>Empty</code> has <em>no cases to provide</em> — from a value of the empty type, you may conclude anything, vacuously. The enumerator discovers this "ex falso" principle by itself; here it finds the two lazy constant functions first, then the honest one that never needs an answer at all:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Empty Bool)' --enumerate 3 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) true)
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) false)
+<span class="dim">#002</span> <span class="dl">[DL 4]</span>  (lam (x0) (elim x0 (lam (x1.s) Bool) ))</div>
+  <p>Note what it means that <code>#002</code> typechecks with an empty case list, while the goal <code>Empty</code> itself came back <em>no inhabitants found</em> in Chapter 4: the machine can prove things <em>from</em> absurdity but cannot manufacture absurdity. That asymmetry is consistency, observed experimentally.</p>
+
+  <div class="frame quiz" data-answer="0">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">In the <code>add</code> definition above, what does <code>(add 0 n)</code> reduce to — and how many elimination steps does it take?</p>
+    <div class="opts">
+      <button class="opt"><code>n</code>, in one step — <code>0</code> is <code>zero</code>, so the <code>zero</code> case fires immediately</button>
+      <button class="opt"><code>n</code>, in <code>n</code> steps — it must count down the second argument</button>
+      <button class="opt">It's stuck — <code>0</code> is a value, not a constructor</button>
+    </div>
+    <div class="expl">One step: <code>add</code> eliminates its <em>first</em> argument, and <code>0 = zero</code> selects the <code>zero</code> case, which returns <code>n</code> outright. The second argument is never inspected — which is why, in Chapter 12, the theorem <code>add 0 k = k</code> will be free (it's true <em>by computation</em>) while <code>add k 0 = k</code> will genuinely require induction. Direction matters when recursion is structural.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 6.1</span>Find negation</summary>
+    <p>Push the <code>(-&gt; Bool Bool)</code> enumeration far enough to see actual negation appear, and note its DL:</p>
+    <pre><code>python3 generate.py --goal '(-&gt; Bool Bool)' --enumerate 12 --use ''</code></pre>
+    <p>Negation arrives as #010: <code>(lam (x0) (elim x0 (lam (x1.s) Bool) (false =&gt; true) (true =&gt; false)))</code>, one of the nine DL-6 case analyses (each branch independently spells <code>true</code>, <code>false</code>, or <code>x0</code>). Same skeleton as the disguised identity; the truth table lives entirely in the branches.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 6.2</span>Write multiplication by hand</summary>
+    <p>Using <code>add</code>, define <code>mul</code> as an <code>elim</code> the way the prelude does, before peeking: eliminate <code>m</code>; <code>zero =&gt; 0</code>; <code>suc =&gt; (lam (k ih) (add n ih))</code>. Verify your understanding by checking the prelude's version. <span class="kern">prelude.py · define('mul', …)</span></p>
+  </details>
+</section>

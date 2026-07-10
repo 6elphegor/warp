@@ -1,0 +1,1558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Warp Book — Weaving Every Program</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧶</text></svg>">
+</head>
+<body>
+<style>
+:root {
+  --ground: #f6f4ee;
+  --surface: #eeebe0;
+  --panel: #fbfaf6;
+  --ink: #22262f;
+  --muted: #6d7078;
+  --line: #ddd8c9;
+  --indigo: #35428e;
+  --indigo-bright: #4457b8;
+  --indigo-deep: #252e5e;
+  --madder: #9c4038;
+  --thread-a: rgba(53, 66, 142, 0.55);
+  --thread-b: rgba(53, 66, 142, 0.18);
+  --term-bg: #20242e;
+  --term-ink: #e9e6da;
+  --term-dim: #8d93a5;
+  --term-accent: #a9b8ff;
+  --term-good: #9ed49b;
+  --cell-on: #35428e;
+  --cell-off: #e7e3d4;
+  --code-bg: rgba(53, 66, 142, 0.07);
+  --serif: 'Iowan Old Style', 'Palatino Nova', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  --sans: 'Avenir Next', Avenir, 'Segoe UI', 'Helvetica Neue', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #14161d;
+    --surface: #1a1d27;
+    --panel: #191c25;
+    --ink: #e5e1d5;
+    --muted: #9a97a3;
+    --line: #2d3040;
+    --indigo: #93a5f5;
+    --indigo-bright: #a9b8ff;
+    --indigo-deep: #c6cfff;
+    --madder: #e08a80;
+    --thread-a: rgba(147, 165, 245, 0.5);
+    --thread-b: rgba(147, 165, 245, 0.14);
+    --term-bg: #10121a;
+    --term-ink: #e0ddd1;
+    --term-dim: #7d8296;
+    --term-accent: #a9b8ff;
+    --term-good: #9ed49b;
+    --cell-on: #93a5f5;
+    --cell-off: #23262f;
+    --code-bg: rgba(147, 165, 245, 0.10);
+  }
+}
+:root[data-theme="light"] {
+  --ground: #f6f4ee; --surface: #eeebe0; --panel: #fbfaf6; --ink: #22262f;
+  --muted: #6d7078; --line: #ddd8c9; --indigo: #35428e; --indigo-bright: #4457b8;
+  --indigo-deep: #252e5e; --madder: #9c4038;
+  --thread-a: rgba(53,66,142,.55); --thread-b: rgba(53,66,142,.18);
+  --term-bg: #20242e; --term-ink: #e9e6da; --term-dim: #8d93a5; --term-accent: #a9b8ff;
+  --term-good: #9ed49b; --cell-on: #35428e; --cell-off: #e7e3d4; --code-bg: rgba(53,66,142,.07);
+}
+:root[data-theme="dark"] {
+  --ground: #14161d; --surface: #1a1d27; --panel: #191c25; --ink: #e5e1d5;
+  --muted: #9a97a3; --line: #2d3040; --indigo: #93a5f5; --indigo-bright: #a9b8ff;
+  --indigo-deep: #c6cfff; --madder: #e08a80;
+  --thread-a: rgba(147,165,245,.5); --thread-b: rgba(147,165,245,.14);
+  --term-bg: #10121a; --term-ink: #e0ddd1; --term-dim: #7d8296; --term-accent: #a9b8ff;
+  --term-good: #9ed49b; --cell-on: #93a5f5; --cell-off: #23262f; --code-bg: rgba(147,165,245,.10);
+}
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.72;
+  margin: 0;
+}
+* { box-sizing: border-box; }
+
+/* ---------- shell: sidebar + column ---------- */
+.shell { display: flex; min-height: 100vh; }
+nav.toc {
+  width: 264px; flex: none;
+  position: sticky; top: 0; align-self: flex-start;
+  max-height: 100vh; overflow-y: auto;
+  padding: 2rem 1.4rem 3rem 1.6rem;
+  border-right: 1px solid var(--line);
+  font-family: var(--sans); font-size: 0.82rem; line-height: 1.5;
+}
+nav.toc .toc-title {
+  font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+  font-size: 0.7rem; color: var(--muted); margin: 0 0 1rem;
+}
+nav.toc .toc-part {
+  margin: 1.1rem 0 0.35rem;
+  font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--indigo); font-weight: 600;
+}
+nav.toc a {
+  display: block; color: var(--ink); text-decoration: none;
+  padding: 0.16rem 0.4rem; border-radius: 4px;
+}
+nav.toc a:hover { background: var(--code-bg); color: var(--indigo-bright); }
+nav.toc a .n { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 0.4em; }
+main { flex: 1; min-width: 0; }
+.col { max-width: 47rem; margin: 0 auto; padding: 0 1.4rem; }
+@media (max-width: 1080px) {
+  nav.toc { display: none; }
+}
+
+/* ---------- typography ---------- */
+h1, h2, h3, h4 { font-family: var(--serif); line-height: 1.2; text-wrap: balance; }
+h2.chapter-title { font-size: 2rem; font-weight: 600; margin: 0.4rem 0 0.2rem; }
+h3 { font-size: 1.22rem; margin: 2.4rem 0 0.6rem; font-weight: 600; }
+h4 { font-size: 1rem; margin: 1.8rem 0 0.4rem; }
+p { margin: 0.9rem 0; }
+a { color: var(--indigo-bright); }
+strong { font-weight: 650; }
+.mut { color: var(--muted); }
+hr { border: none; border-top: 1px solid var(--line); margin: 2.5rem 0; }
+::selection { background: var(--thread-b); }
+
+code {
+  font-family: var(--mono); font-size: 0.84em;
+  background: var(--code-bg); padding: 0.08em 0.32em; border-radius: 4px;
+}
+pre {
+  background: var(--code-bg);
+  border-left: 3px solid var(--indigo);
+  padding: 0.85rem 1rem; border-radius: 0 6px 6px 0;
+  overflow-x: auto; line-height: 1.55;
+}
+pre code { background: none; padding: 0; font-size: 0.83rem; }
+
+/* terminal blocks: real tool output, dark in both themes */
+.term {
+  background: var(--term-bg); color: var(--term-ink);
+  font-family: var(--mono); font-size: 0.8rem; line-height: 1.6;
+  border-radius: 8px; padding: 0.9rem 1.1rem; overflow-x: auto;
+  margin: 1.1rem 0;
+  white-space: pre;
+}
+.term .cmd { color: var(--term-accent); }
+.term .dim { color: var(--term-dim); }
+.term .dl  { color: var(--term-good); }
+.term .hot { color: #f0b46e; }
+
+/* ---------- chapter openers ---------- */
+.chapter {
+  margin-top: 4.5rem; padding-top: 2.2rem;
+}
+.chapter-band {
+  height: 14px; border-radius: 2px; margin-bottom: 1.6rem;
+  background:
+    repeating-linear-gradient(90deg,
+      var(--thread-a) 0 3px, transparent 3px 9px,
+      var(--thread-b) 9px 12px, transparent 12px 18px);
+}
+.chapter-eyebrow {
+  font-family: var(--sans); font-size: 0.72rem; font-weight: 600;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--indigo);
+}
+.chapter-lede {
+  font-size: 1.08rem; color: var(--muted); font-style: italic;
+  margin-top: 0.5rem; max-width: 40rem;
+}
+
+/* ---------- panels / widgets ---------- */
+.frame {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem 1.2rem;
+  margin: 1.6rem 0;
+  box-shadow: 0 1px 3px rgba(20, 24, 46, 0.05);
+}
+.frame-label {
+  font-family: var(--sans); font-size: 0.68rem; font-weight: 700;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--indigo);
+  display: inline-block; margin-bottom: 0.6rem;
+}
+.frame-label.try { color: var(--madder); }
+
+button, select, input[type=text] {
+  font-family: var(--sans); font-size: 0.83rem;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 0.38rem 0.75rem;
+}
+button { cursor: pointer; font-weight: 600; }
+button:hover { border-color: var(--indigo); color: var(--indigo-bright); }
+button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--indigo-bright); outline-offset: 2px;
+}
+button.primary { background: var(--indigo); color: var(--ground); border-color: var(--indigo); }
+button.primary:hover { background: var(--indigo-bright); color: var(--ground); }
+button:disabled { opacity: 0.45; cursor: default; }
+
+/* quiz */
+.quiz .q { font-weight: 600; margin: 0.2rem 0 0.7rem; }
+.quiz .opts { display: flex; flex-direction: column; gap: 0.45rem; }
+.quiz .opt {
+  text-align: left; font-family: var(--serif); font-size: 0.92rem;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 7px; padding: 0.5rem 0.8rem; font-weight: 400;
+}
+.quiz .opt code { font-size: 0.8em; }
+.quiz .opt:hover { border-color: var(--indigo); }
+.quiz .opt.right { border-color: var(--term-good); background: rgba(110, 170, 110, 0.12); }
+.quiz .opt.wrong { border-color: var(--madder); background: rgba(156, 64, 56, 0.08); }
+.quiz .expl {
+  display: none; margin-top: 0.8rem; padding: 0.7rem 0.9rem;
+  border-left: 3px solid var(--indigo); background: var(--code-bg);
+  border-radius: 0 6px 6px 0; font-size: 0.92rem;
+}
+.quiz.answered .expl { display: block; }
+
+/* exercises */
+details.exercise {
+  border: 1px solid var(--line); border-radius: 8px;
+  padding: 0.7rem 1rem; margin: 0.9rem 0; background: var(--panel);
+}
+details.exercise summary {
+  cursor: pointer; font-weight: 600; font-size: 0.95rem;
+  font-family: var(--sans);
+}
+details.exercise summary .tag {
+  font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--madder); margin-right: 0.55em; font-weight: 700;
+}
+details.exercise[open] summary { margin-bottom: 0.5rem; }
+
+/* woven grid swatches */
+.swatchrow { display: flex; flex-wrap: wrap; gap: 1.1rem; margin: 1rem 0; }
+.swatch { text-align: center; }
+.swatch .weave {
+  display: grid; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px;
+}
+.swatch .weave i {
+  width: 13px; height: 13px; border-radius: 2px; display: block;
+}
+.swatch .weave i.on  { background: var(--cell-on); }
+.swatch .weave i.off { background: var(--cell-off); }
+.swatch figcaption {
+  font-family: var(--mono); font-size: 0.62rem; color: var(--muted);
+  margin-top: 0.45rem; max-width: 150px;
+}
+
+/* tables */
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin: 1.1rem 0; }
+th, td { text-align: left; padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+td code { white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+
+/* hero */
+header.hero {
+  padding: 4.2rem 1.4rem 3rem;
+  background:
+    repeating-linear-gradient(90deg,
+      var(--thread-b) 0 2px, transparent 2px 14px),
+    linear-gradient(180deg, var(--surface), var(--ground));
+  border-bottom: 1px solid var(--line);
+}
+.hero-inner { max-width: 47rem; margin: 0 auto; }
+.hero-eyebrow {
+  font-family: var(--sans); font-size: 0.74rem; font-weight: 700;
+  letter-spacing: 0.22em; text-transform: uppercase; color: var(--indigo);
+}
+h1.hero-title {
+  font-size: clamp(2.5rem, 6vw, 3.6rem); font-weight: 600;
+  margin: 0.6rem 0 0.4rem; letter-spacing: -0.01em;
+}
+.hero-sub {
+  font-size: 1.14rem; font-style: italic; color: var(--muted);
+  max-width: 37rem; margin: 0 0 1.8rem;
+}
+.loom {
+  background: var(--term-bg); border-radius: 10px;
+  padding: 1rem 1.2rem; font-family: var(--mono); font-size: 0.78rem;
+  color: var(--term-ink); line-height: 1.65;
+  min-height: 15.5em; overflow: hidden; position: relative;
+}
+.loom .head { color: var(--term-dim); }
+.loom .row .idx { color: var(--term-dim); }
+.loom .row .dl { color: var(--term-good); }
+.loom .row .ty { color: var(--term-accent); }
+.loom-note {
+  font-family: var(--sans); font-size: 0.75rem; color: var(--muted);
+  margin-top: 0.6rem; display: flex; gap: 0.8rem; align-items: center;
+}
+.smallcaps {
+  font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--muted); font-weight: 600;
+}
+
+/* aside/margin notes */
+.aside {
+  border-left: 3px solid var(--madder);
+  background: rgba(156, 64, 56, 0.06);
+  padding: 0.7rem 1rem; margin: 1.2rem 0; border-radius: 0 6px 6px 0;
+  font-size: 0.94rem;
+}
+:root[data-theme="dark"] .aside { background: rgba(224, 138, 128, 0.08); }
+.aside .smallcaps { color: var(--madder); }
+
+.kern {
+  font-family: var(--mono); font-size: 0.72rem; color: var(--muted);
+}
+
+footer.book-end {
+  margin: 5rem 0 0; padding: 2.5rem 1.4rem 3.5rem;
+  border-top: 1px solid var(--line);
+  text-align: center; font-family: var(--sans); font-size: 0.8rem; color: var(--muted);
+}
+</style>
+
+<div class="shell">
+<nav class="toc" aria-label="Table of contents">
+  <p class="toc-title">The Warp Book</p>
+  <div class="toc-part">Part I · The Idea</div>
+  <a href="#ch1"><span class="n">1</span>Every type is a dataset</a>
+  <a href="#ch2"><span class="n">2</span>A ten-minute tour</a>
+  <div class="toc-part">Part II · The Language</div>
+  <a href="#ch3"><span class="n">3</span>Functions, from the ground up</a>
+  <a href="#ch4"><span class="n">4</span>Types are programs: universes</a>
+  <a href="#ch5"><span class="n">5</span>Data from one mechanism: mu</a>
+  <a href="#ch6"><span class="n">6</span>One eliminator: elim</a>
+  <a href="#ch7"><span class="n">7</span>The judge: checking &amp; evaluation</a>
+  <a href="#ch8"><span class="n">8</span>Dependency arrives: indexed types</a>
+  <a href="#ch9"><span class="n">9</span>Equality is a datatype: Id and J</a>
+  <div class="toc-part">Part III · The Ruler</div>
+  <a href="#ch10"><span class="n">10</span>Description length</a>
+  <div class="toc-part">Part IV · The Loom</div>
+  <a href="#ch11"><span class="n">11</span>Enumeration</a>
+  <a href="#ch12"><span class="n">12</span>Proof search for free</a>
+  <a href="#ch13"><span class="n">13</span>Sampling under the prior</a>
+  <a href="#ch14"><span class="n">14</span>Enumerating everything</a>
+  <a href="#ch15"><span class="n">15</span>Recipes for datasets</a>
+  <div class="toc-part">Appendices</div>
+  <a href="#appA"><span class="n">A</span>Syntax reference</a>
+  <a href="#appB"><span class="n">B</span>The typing rules</a>
+  <a href="#appC"><span class="n">C</span>CLI reference</a>
+  <a href="#appD"><span class="n">D</span>Prelude catalogue</a>
+  <a href="#appE"><span class="n">E</span>Kernel map</a>
+  <a href="#appF"><span class="n">F</span>Glossary</a>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="hero-inner">
+    <p class="hero-eyebrow">A working programmer's guide to a dependently typed data engine</p>
+    <h1 class="hero-title">The Warp Book</h1>
+    <p class="hero-sub">How one small type theory enumerates every program it can express — and why that is a machine for synthetic data, and for proofs.</p>
+    <div class="loom" id="loom" aria-label="Live enumeration of well-typed programs">
+      <div class="head">$ python3 generate.py --goal '(data W (mk (A U0) (a A)))' --enumerate 100</div>
+      <div class="head">enumerating every well-typed program, paired with its type, simplest first…</div>
+      <div id="loom-rows"></div>
+    </div>
+    <div class="loom-note">
+      <button id="loom-replay">Replay</button>
+      <span>Real output. Chapter 14 explains why <em>one goal type</em> makes the whole language enumerable.</span>
+    </div>
+  </div>
+</header>
+
+<div class="col">
+
+<section class="chapter" id="preface">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Preface</p>
+  <h2 class="chapter-title">How to read this book</h2>
+  <p>This book teaches <strong>Warp</strong>: a small dependently typed language whose entire purpose is to <em>enumerate or sample the inhabitants of any type</em>, in order of simplicity. It assumes you are a programmer. It does not assume you know what a dependent type, an eliminator, a universe, or a motive is — every one of those words gets built up from things you already know, and every concept is demonstrated with a real run of the actual tool. No output in this book is invented; everything after a <code>$</code> was produced by <code>generate.py</code> from the Warp repository.</p>
+  <p>Warp is implemented in about two thousand lines of dependency-free Python across four files: <code>kernel.py</code> (the type theory), <code>prelude.py</code> (the standard library — which, as you'll see, is shockingly small because almost nothing is built in), <code>generate.py</code> (the enumerator and sampler), and <code>tests.py</code>. Where a concept lives in the code, the book says so in a note like this: <span class="kern">kernel.py · check()</span>. You are encouraged to read along in the source; none of it is long.</p>
+  <p><strong>The name.</strong> On a loom, the <em>warp</em> is the set of threads held in tension, through which the <em>weft</em> is woven. Warp is the successor to a language called Weft, and the metaphor is honest: the type system holds the space of programs in tension, and the generator passes through it, row by row, weaving out every cloth the threads permit. That image — every possible cloth, in order of simplicity — is the whole book in one sentence.</p>
+  <p>Interludes marked <span class="smallcaps" style="color:var(--madder)">Try it</span> are commands to run yourself. Quizzes are answered by clicking; predictions made before revealing are worth ten explanations. Exercises come with hidden solutions. Part I says why the language exists. Part II builds the type theory from simply typed functions upward. Part III explains the simplicity prior. Part IV is the payoff: the enumerator, the proof search, the sampler, and the trick that turns the entire language into a single enumerable dataset.</p>
+</section>
+
+<section class="chapter" id="ch1">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part I · The Idea · Chapter 1</p>
+  <h2 class="chapter-title">Every type is a dataset</h2>
+  <p class="chapter-lede">A type is a description of data. If the description is precise enough, you can turn the crank and generate the data.</p>
+
+  <p>Suppose you want a stream of small, total, correct programs — say, to train a model, to test a compiler, to seed a search. You could scrape them, but scraped programs come without guarantees and without labels. Or you could <em>generate</em> them: write down a description of the programs you want and enumerate everything that matches, simplest first.</p>
+  <p>Every programmer already owns a language of such descriptions: <strong>types</strong>. The type <code>Nat -&gt; Nat</code> describes "functions from naturals to naturals". In most languages that description is loose — a Java <code>Function&lt;Integer,Integer&gt;</code> might loop forever, throw, or read the disk. But in a <em>total</em> language, where every program terminates and has no effects, the type describes exactly a set of mathematical functions, and each program of that type is a certified, labeled data point.</p>
+  <p>Warp is a language built so that this works for <em>every</em> type, with three commitments:</p>
+  <p><strong>1. Types can say anything worth saying.</strong> "A function from naturals to naturals" is a type. So is "a pair of a number and a proof that it equals 2". So is "for all a and b, if a = b then b = a" — and a program of <em>that</em> type is a proof of the theorem. So is "a type, together with a value of it". The richer the type language, the richer the datasets you can order up. Warp's type language is <em>dependent type theory</em>, the same family as Agda, Coq, and Lean — Part II builds it up piece by piece.</p>
+  <p><strong>2. Every well-typed program is meaningful.</strong> Every Warp program terminates (Chapter 6 shows why this is guaranteed by construction rather than checked by an analyzer), so enumeration never wedges on an infinite loop, and every generated point can be labeled by actually running it.</p>
+  <p><strong>3. Simplicity is measured, and generation respects it.</strong> Every term has a <em>description length</em> (DL): one node per syntactic construct. Enumeration is exhaustive in DL order; sampling draws from a distribution that prefers short programs — a simplicity prior in the spirit of minimum description length. Chapter 10 is about why this particular ruler, and what it takes to keep it honest (spoiler: the number 7 costs 8 nodes, on purpose).</p>
+
+  <h3>The one-liner</h3>
+  <p>Here is the entire product, in one command. Give it a type; it gives you the inhabitants, simplest first, and for observable goals it tabulates them on small inputs:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Nat Nat)' --enumerate 4 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) x0)
+           0 1 2 3 4 5 6 7
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) 0)
+           0 0 0 0 0 0 0 0
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (lam (x0) (suc x0))
+           1 2 3 4 5 6 7 8
+<span class="dim">#003</span> <span class="dl">[DL 3]</span>  (lam (x0) 1)
+           1 1 1 1 1 1 1 1</div>
+  <p>Identity and the zero function are the two 2-node programs; successor and the constant 1 are the 3-node programs; and so on, forever, without repetition or omission. Now the same machine, pointed at a theorem — "for all a, b : if a = b then b = a" — with no hints, no tactics, nothing exposed from the library:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (a Nat) (pi (b Nat) (-&gt; (Id Nat a b) (Id Nat b a))))' \
+    --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 7]</span>  (lam (x0 x1 x2) (elim x2 (lam (i3.0 x3.s) (Id Nat i3.0 x0)) (refl =&gt; refl)))</div>
+  <p>That is the textbook proof of symmetry of equality (you will be able to read it by the end of Chapter 9), <em>discovered by enumeration</em>. Nothing special happened: proof search is what enumeration is called when the goal happens to be a theorem. It is slower there — which is exactly what theorem proving deserves — and fast where the goal is ordinary data. One machine, one prior, every type a dataset.</p>
+
+  <div class="aside"><span class="smallcaps">Why totality is not a toy restriction</span><br>
+  "Every program terminates" sounds like it forbids real programming. For a general-purpose language it would sting; for a data engine it is precisely the contract. You cannot label a dataset with "runs forever, probably". And the expressiveness loss is smaller than it looks: all structural recursion, all folds, all primitive recursion survive — Chapter 6 shows that <code>add</code> and <code>mul</code> are three-line library definitions, not built-ins.</div>
+
+  <h3>Where this is going</h3>
+  <p>The deep reason Warp repays study is a single design decision applied everywhere: <strong>things you'd expect to be built in are instead data</strong>. Booleans, numbers, lists, pairs — library declarations. Equality — a library declaration (Chapter 9). Even <em>types themselves</em> are first-class terms, so a type is one more thing the generator can generate (Chapters 4 and 13). Push that to its limit and you get the closing act: a single goal type whose inhabitants are <em>all well-typed programs of all types</em>, so "enumerate the whole language, simplest first" is not a special mode but one more dataset (Chapter 14). The loom at the top of this page is that goal running.</p>
+</section>
+
+<section class="chapter" id="ch2">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part I · The Idea · Chapter 2</p>
+  <h2 class="chapter-title">A ten-minute tour</h2>
+  <p class="chapter-lede">Run the tool, poke six goals, and collect the vocabulary the rest of the book will define properly.</p>
+
+  <p>Warp needs nothing but Python 3. From the repository:</p>
+  <pre><code>python3 tests.py                    # kernel + prelude tests
+python3 generate.py --goal 'Nat' --enumerate 3 --use ''</code></pre>
+  <p>The interface is one script with two verbs. <code>--enumerate N</code> lists the first N inhabitants of the goal type in description-length order, exhaustively. <code>--samples N</code> draws N random inhabitants under the simplicity prior. The goal is written in a small s-expression surface syntax (Appendix A has the full grammar), and <code>--use</code> controls which library names the generator may build with — <code>--use ''</code> means "from scratch", and the default exposes <code>add, mul, Nat, Bool</code>.</p>
+
+  <h3>Six goals, six ideas</h3>
+  <p><strong>Data.</strong> A list of booleans is a goal. The least inhabitant is the empty list; DL order then walks up by length and content:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(List Bool)' --enumerate 6 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  nil
+<span class="dim">#001</span> <span class="dl">[DL 3]</span>  (cons true nil)
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (cons false nil)
+<span class="dim">#003</span> <span class="dl">[DL 5]</span>  (cons true (cons true nil))
+<span class="dim">#004</span> <span class="dl">[DL 5]</span>  (cons true (cons false nil))
+<span class="dim">#005</span> <span class="dl">[DL 5]</span>  (cons false (cons true nil))</div>
+  <p><strong>Functions.</strong> You saw <code>(-&gt; Nat Nat)</code> in Chapter 1. Functions on finite types close out quickly — here is <em>every</em> simplest spelling of the four functions on booleans; note the machine finds the "if" at #003 (the strange <code>elim</code> syntax becomes friendly in Chapter 6):</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Bool Bool)' --enumerate 4 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) x0)
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) true)
+<span class="dim">#002</span> <span class="dl">[DL 2]</span>  (lam (x0) false)
+<span class="dim">#003</span> <span class="dl">[DL 6]</span>  (lam (x0) (elim x0 (lam (x1.s) Bool) (false =&gt; x0) (true =&gt; x0)))</div>
+  <p><strong>Search.</strong> A <code>Sig</code> goal (a dependent pair — Chapter 11's favorite) asks for a value <em>and evidence about it</em>. "A number n together with a proof that n = 2" has exactly one sensible least inhabitant, and the tool solves for it:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(Sig Nat (lam (n) (Id Nat n 2)))' --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 5]</span>  (pair 2 refl)</div>
+  <p><strong>Your own types, inline.</strong> Type declarations are ordinary expressions, so a goal can introduce a datatype that never existed before and ask for functions out of it:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; (data Color (red) (green) (blue)) Bool)' --enumerate 3 --use 'Bool'</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) true)
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) false)
+<span class="dim">#002</span> <span class="dl">[DL 7]</span>  (lam (x0) (elim x0 (lam (x1.s) Bool) (blue =&gt; true) (green =&gt; true) (red =&gt; true)))</div>
+  <p><strong>Types as data.</strong> The goal can be <code>U0</code> — "the type of (small) types" — and then the things being generated are types themselves. Sampling mode will even invent fresh datatypes and inhabit them in the same breath:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U0' --samples 3 --inhabit 2 --seed 11 --use 'Nat,Bool'</span>
+<span class="dim">#000</span> <span class="dim">[12 nodes]</span>  (-&gt; (data T1 (c0 (a0 Nat) (a1 Nat)) (c1 (a0 Nat) (r1 rec))) Nat)
+      inhabitant: (lam (x0) 1)
+      inhabitant: (lam (x0) 0)
+<span class="dim">#001</span> <span class="dim">[11 nodes]</span>  (data T2 (c0) (c1 (r0 rec) (a1 Bool)) (c2 (a0 Nat) (a1 Bool)))
+      inhabitant: (c2 0 true)
+      inhabitant: (c1 (c1 c0 true) false)
+<span class="dim">#002</span> <span class="dim">[5 nodes]</span>  (data T3 (c0 (a0 Bool)) (c1))
+      inhabitant: c1
+      inhabitant: (c0 false)</div>
+  <p><strong>Theorems.</strong> And the goal can be a proposition, in which case inhabitants are proofs and enumeration is proof search — including proofs that genuinely require induction (Chapter 12 walks through this output):</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (k Nat) (Id Nat (add k 0) k))' --enumerate 1 --use 'Nat' --max-size 26</span>
+<span class="dim">#000</span> <span class="dl">[DL 17]</span>  (lam (x0) (elim x0 (lam (x1.s) (Id Nat (elim x1.s …) x1.s)) (suc =&gt; …) (zero =&gt; refl)))
+           refl refl refl refl refl refl refl refl</div>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Before moving on, a prediction. There are exactly four functions <code>Bool → Bool</code> (identity, negation, constantly-true, constantly-false). In the enumeration above, negation arrived <em>last</em>, at DL&nbsp;6, spelled with <code>elim</code>… wait — did it? Look again at #003: both branches return <code>x0</code>. What is #003?</p>
+    <div class="opts">
+      <button class="opt">Negation — the branches swap true and false</button>
+      <button class="opt">A type error the generator missed</button>
+      <button class="opt">Another spelling of the identity function — negation hasn't appeared yet</button>
+    </div>
+    <div class="expl">It's the identity again, dressed up: "inspect <code>x0</code>; in either case return <code>x0</code>". The enumerator emits <em>syntactically distinct</em> programs in DL order, and distinct spellings of the same function count separately — negation, whose branches must each name a constructor (<code>true =&gt; false</code>, <code>false =&gt; true</code>), costs more nodes and arrives later. If you want one program per <em>behavior</em> instead, that's the <code>--dedup</code> flag: Chapter 14 enumerates behaviors directly.</div>
+  </div>
+
+  <h3>The vocabulary you just collected</h3>
+  <p>Six words appeared that the next chapters will define with care. <strong>Goal</strong>: the type whose inhabitants you asked for. <strong>DL</strong>: description length, the node count that orders everything. <strong>lam / pi</strong>: functions and their (possibly dependent) types — Chapter 3. <strong>U0</strong>: the type of types — Chapter 4. <strong>data / con</strong>: datatype declarations and constructors — Chapter 5. <strong>elim</strong>: the single, universal case-analysis-plus-recursion construct — Chapter 6. And two you met in passing: <strong>Id</strong>, equality-as-a-type (Chapter 9), and <strong>Sig</strong>, the dependent pair (Chapters 8 and 14).</p>
+</section>
+
+<section class="chapter" id="ch3">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 3</p>
+  <h2 class="chapter-title">Functions, from the ground up</h2>
+  <p class="chapter-lede">Warp's function layer is the typed lambda calculus you already half-know, with one syntactic surprise waiting at the type of a function.</p>
+
+  <p>Strip Warp of datatypes and universes and what remains is the <em>simply typed lambda calculus</em>: the minimal language of functions. There are variables, there are anonymous functions, and there is application:</p>
+  <pre><code>(lam (x) x)          ; the identity function
+(lam (x y) x)        ; curried: a function returning a function
+(f a b)              ; application, left-nested: ((f a) b)</code></pre>
+  <p>Two conventions to absorb. First, <strong>everything is curried</strong>. A "two-argument function" is a function that returns a function; <code>(lam (x y) e)</code> is sugar for <code>(lam (x) (lam (y) e))</code>, and <code>(f a b)</code> applies one argument at a time. Second, <strong>lambdas carry no type annotations</strong>. You write <code>(lam (x) x)</code>, never <code>(lam (x : Nat) x)</code>. How the checker copes without annotations is the subject of Chapter 7; for now, note that a bare lambda doesn't have a type by itself — it is checked <em>against</em> one.</p>
+
+  <h3>The type of a function is called Pi</h3>
+  <p>The type of functions from <code>A</code> to <code>B</code> is written the way you'd hope:</p>
+  <pre><code>(-&gt; A B)         ; functions from A to B
+(-&gt; A B C)       ; sugar for (-&gt; A (-&gt; B C)) — curried again</code></pre>
+  <p>But <code>-&gt;</code> is itself sugar. The real construct is:</p>
+  <pre><code>(pi (x A) B)     ; the type of functions taking x : A and returning B
+                 ; — where B may mention x</code></pre>
+  <p>Read <code>(pi (x A) B)</code> as "for each <code>x</code> of type <code>A</code>, a <code>B</code>". The novelty — the thing that makes this a <em>dependent</em> function type, and the hinge of the whole book — is that clause at the end: <strong>the return type may mention the argument</strong>. <code>(-&gt; A B)</code> is just <code>(pi (x A) B)</code> where <code>B</code> doesn't bother to use <code>x</code>.</p>
+  <p>Why would a return type mention an argument's <em>value</em>? Here is the example from the tour, now legible: <code>(pi (n Nat) (Fin (suc n)))</code> is the type of functions that take a number <code>n</code> and return an element of <code>Fin (suc n)</code> — the type of numbers strictly below <code>n + 1</code>. The return <em>type</em> is computed from the argument. No simply-typed language can say this; a dependently-typed one says it with the same arrow it uses for everything else. Chapter 8 does dependency properly; until then every Pi you meet will be an honest arrow.</p>
+
+  <div class="aside"><span class="smallcaps">For the typed-FP reader</span><br>
+  If you know Haskell or ML: <code>pi</code> generalizes both the ordinary arrow <em>and</em> <code>forall</code>. Haskell's <code>forall a. a -&gt; a</code> quantifies over types only, and its arrow never depends on values. Warp has one construct doing both jobs: <code>(pi (A U0) (-&gt; A A))</code> is the polymorphic identity's type — quantification over a type is just a Pi whose domain is the type of types (Chapter 4). There is no separate generics mechanism to learn.</div>
+
+  <h3>What the generator does at a function goal</h3>
+  <p>When the goal is a Pi, the generator has exactly one move: emit a lambda and continue inside with the argument in scope. <span class="kern">generate.py · _enum_at, 'VPi' case</span>. This means every generated function is <em>eta-long</em> — fully spelled out as <code>(lam (x) …)</code> rather than passed point-free — and it means function goals are cheap: the interesting choices all happen at the result type. You can see the discipline in any enumeration from Chapter 2: every inhabitant of <code>(-&gt; Nat Nat)</code> starts with <code>(lam (x0) …)</code>, and the variety lives in the body.</p>
+  <p>Variables, for the record, are the other primitive production: at any goal, any in-scope variable whose type matches is a 1-node inhabitant. That's why <code>(lam (x0) x0)</code> is a 2-node program — one <code>lam</code>, one variable — and why it is always the first inhabitant of <code>(-&gt; A A)</code> for any <code>A</code>.</p>
+
+  <details class="exercise"><summary><span class="tag">Exercise 3.1</span>Flipping arguments</summary>
+    <p>Predict the first inhabitant, and its DL, of <code>(-&gt; Nat (-&gt; Bool Nat))</code>. Then run:</p>
+    <pre><code>python3 generate.py --goal '(-&gt; Nat (-&gt; Bool Nat))' --enumerate 2 --use ''</code></pre>
+    <p>Answer: <code>(lam (x0 x1) x0)</code> at DL 3 — two lambda nodes plus the variable. (The constant-zero function ties at DL 3.) The typed variable <code>x1 : Bool</code> can't be returned where a <code>Nat</code> is wanted, and the generator never tries: variable productions are filtered by type.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch4">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 4</p>
+  <h2 class="chapter-title">Types are programs: universes</h2>
+  <p class="chapter-lede">In Warp there is no separate language of types. A type is an expression you can pass around, compute, and — crucially for a data engine — generate.</p>
+
+  <p>In most languages the type layer and the term layer are different languages with different grammars, one erased before run time. Warp collapses the distinction: <strong>types are terms</strong>. <code>Nat</code> is an expression. <code>(-&gt; Nat Bool)</code> is an expression. You can bind a type with a <code>let</code>, take one as a function argument, return one from a function.</p>
+  <p>Expressions have types — so what is the type of <code>Nat</code>? The answer is <code>U0</code>, pronounced "universe zero": the type of ordinary, small types. And because <code>U0</code> is itself an expression, it too has a type: <code>U1</code>. Which has type <code>U2</code>, and so on up a ladder that never ends and never cycles:</p>
+  <pre><code>Nat : U0        (-&gt; Nat Bool) : U0        U0 : U1        U1 : U2 …</code></pre>
+
+  <h3>Why a ladder and not a loop?</h3>
+  <p>The tempting shortcut is one universe with <code>Type : Type</code>. Warp refuses it, and the reason is not aesthetic. With <code>Type : Type</code> the type system becomes <em>inconsistent</em>: by a construction known as Girard's paradox, every type — including absurd ones — acquires an inhabitant. For a proof assistant that's embarrassing; for a data engine it is fatal in a specific, practical way. Warp's promise is that enumerating a theorem-type yields proofs, and that an <em>empty</em> type stays visibly empty:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'Empty' --enumerate 1 --max-size 9 --use ''</span>
+no inhabitants of size &lt;= 9 found</div>
+  <p>Under <code>Type : Type</code>, that search would eventually "succeed", and every proof dataset the engine ever produced would be mislabeled. The universe ladder is what makes "this goal has no inhabitants" a meaningful, trustworthy output. The discipline is called <strong>predicativity</strong>: each universe's types are built only from universes strictly below it, with two concrete rules — <code>U l : U (l+1)</code>, and a Pi type lives in the <em>maximum</em> of its domain's and codomain's universes. There is deliberately no "cumulativity" (a <code>U0</code> type is not automatically a <code>U1</code> type); keeping levels exact keeps the checker simple and the semantics honest. <span class="kern">kernel.py · infer(), 'pi' case</span></p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">The type <code>(pi (A U0) A)</code> — "for every small type A, a value of A" — is a perfectly grammatical type. (It had better be uninhabited: a value of <em>every</em> type is exactly what consistency forbids.) Which universe does this type itself live in?</p>
+    <div class="opts">
+      <button class="opt"><code>U0</code> — its body <code>A</code> is a small type</button>
+      <button class="opt"><code>U1</code> — the domain <code>U0</code> lives in <code>U1</code>, and Pi takes the max</button>
+      <button class="opt">It doesn't typecheck — you can't quantify over <code>U0</code></button>
+    </div>
+    <div class="expl">The domain is <code>U0</code>, and <code>U0 : U1</code>; the codomain <code>A : U0</code> contributes level 0; Pi takes the maximum, so the whole thing lives in <code>U1</code>. This is predicativity doing its job: a type that quantifies over all small types is not itself small, so it can never be fed to itself — which is precisely the knot that ties Girard's paradox.</div>
+  </div>
+
+  <h3>The payoff: type goals</h3>
+  <p>Because types are terms, <code>U0</code> is a legitimate goal, and "generate me some types" is not a special feature — it's the same enumerator pointed one level up:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U0' --enumerate 8</span>
+goal: U0   (exposed: add, mul, Nat, Bool)
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  Nat
+<span class="dim">#001</span> <span class="dl">[DL 1]</span>  Bool
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (-&gt; Nat Nat)
+<span class="dim">#003</span> <span class="dl">[DL 3]</span>  (-&gt; Nat Bool)
+<span class="dim">#004</span> <span class="dl">[DL 3]</span>  (-&gt; Bool Nat)
+<span class="dim">#005</span> <span class="dl">[DL 3]</span>  (-&gt; Bool Bool)
+<span class="dim">#006</span> <span class="dl">[DL 5]</span>  (-&gt; Nat (-&gt; Nat Nat))
+<span class="dim">#007</span> <span class="dl">[DL 5]</span>  (-&gt; Nat (-&gt; Nat Bool))</div>
+  <p>And <code>U1</code> enumerates <em>large</em> types — note the least inhabitant:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U1' --enumerate 3</span>
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  U0
+<span class="dim">#001</span> <span class="dl">[DL 3]</span>  (-&gt; U0 U0)
+<span class="dim">#002</span> <span class="dl">[DL 5]</span>  (-&gt; U0 (-&gt; U0 U0))</div>
+  <p>The simplest large type is <code>U0</code> itself — the ladder made visible. Hold this thought for Chapter 13, where sampling at <code>U0</code> starts <em>inventing datatypes</em>, and Chapter 14, where a goal that pairs "a type" with "a value of it" makes the entire language one dataset.</p>
+</section>
+
+<section class="chapter" id="ch5">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 5</p>
+  <h2 class="chapter-title">Data from one mechanism: mu</h2>
+  <p class="chapter-lede">Warp has no built-in booleans, numbers, lists, or pairs. It has one construct for declaring datatypes — and a standard library that uses it nine times.</p>
+
+  <p>Here is a Warp datatype declaration, in the surface syntax you feed to <code>--goal</code>:</p>
+  <pre><code>(data Color (red) (green) (blue))</code></pre>
+  <p>A declaration lists <strong>constructors</strong>; each constructor lists typed <strong>fields</strong>. That's a sum of products — the enum/variant/case-class you already know. The kernel calls the underlying construct <code>mu</code> (the traditional letter for least fixed points), and a declaration is an ordinary <em>term</em>: it can appear anywhere an expression can, including inline in a goal. Its type is a universe — a declaration <em>is</em> a type.</p>
+  <p>Recursion is where <code>mu</code> earns its keep. A field can be marked <code>rec</code>, meaning "another value of the type being declared". With that one marker, the naturals and lists stop being primitives:</p>
+  <pre><code>; from prelude.py — the entire definition of Nat
+(data Nat (zero)
+          (suc (n rec)))
+
+; lists of A (A bound outside): nil, or cons of a head and a rec tail
+(data List (nil)
+           (cons (x A) (xs rec)))</code></pre>
+  <p>A natural number is <code>zero</code> or the successor of a natural number. The numeral <code>3</code> that the tool prints is pure notation for <code>(suc (suc (suc zero)))</code> — a constructor tree, with a cost the prior will take seriously in Chapter 10. Constructing values uses <code>con</code> (with sugar for the common ones): <code>(con cons true nil)</code>, or just <code>(cons true nil)</code> in goal syntax.</p>
+
+  <h3>Two properties you get without asking</h3>
+  <p><strong>Strict positivity, by unwritability.</strong> Languages with expressive datatypes must ban "negative" recursion — types like <code>data Bad = MkBad (Bad -&gt; Bool)</code> whose constructor stores a <em>function out of</em> the type being defined. Such types let you write non-terminating programs (and, in a proof language, prove false things) without any visible loop. Most kernels ban them with a <em>positivity checker</em> — a program that inspects declarations, and whose bugs have historically been soundness bugs. Warp bans them structurally: a recursive position is written with the atomic marker <code>rec</code>, which is not a type expression and cannot sit under an arrow. <code>Bad</code> is not rejected; it is <em>unwritable</em>. The grammar is the checker.</p>
+  <p><strong>Generativity.</strong> Two textually identical declarations are <em>different types</em> — a datatype's identity is its declaration, not its spelling. <span class="kern">kernel.py · conv(), VMu case</span>. Nominal typing, in other words, which is what mainstream languages ship anyway. For a data engine it's a feature twice over: when the sampler invents datatypes (Chapter 13), each invention is a genuinely fresh goal even if it happens to be isomorphic to an old one. The one practical consequence: if a goal needs the same inline type twice, declare it once and name it with <code>let</code> —</p>
+  <pre><code>(let (C (data Color (red) (green) (blue)))
+  (-&gt; C C))            ; NOT (-&gt; (data Color …) (data Color …)):
+                       ; those would be two distinct Colors</code></pre>
+
+  <h3>The whole standard library</h3>
+  <p>Because <code>mu</code> plus <code>rec</code> is the entire data mechanism, <code>prelude.py</code> is a catalogue, not a compiler: <code>Unit</code> (one constructor, no fields), <code>Empty</code> (no constructors at all — the type with no values you met in Chapter 4), <code>Bool</code>, <code>Nat</code>, <code>Sig</code> (pairs — Chapter 8), <code>Id</code> (equality! — Chapter 9), <code>List</code>, <code>Vec</code>, <code>Fin</code> (Chapter 8 again). Nine declarations. Everything else is functions defined over them. Appendix D lists them all.</p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Description length counts one node per construct — <em>including</em> constructor applications. The numeral <code>3</code> abbreviates <code>(suc (suc (suc zero)))</code>. What does the value <code>3</code> cost?</p>
+    <div class="opts">
+      <button class="opt">1 node — it's one numeral token</button>
+      <button class="opt">4 nodes — three <code>suc</code>s and a <code>zero</code></button>
+      <button class="opt">3 nodes — one per unit of magnitude</button>
+    </div>
+    <div class="expl">Four: each <code>suc</code> is a node and so is <code>zero</code>. Check it against Chapter 2's output: <code>(pair 2 refl)</code> was DL 5 = one <code>pair</code> + three for the numeral <code>2</code> + one <code>refl</code>. Unary numbers being honestly expensive is a <em>policy</em>, and Chapter 10 defends it: if you want cheap big numbers, declare a positional number type — the prior prices representations, it doesn't privilege one.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 5.1</span>An inline enum of your own</summary>
+    <p>Enumerate the predicates on a three-element type:</p>
+    <pre><code>python3 generate.py --goal '(let (D (data Dir (north) (south) (east))) (-&gt; D Bool))' --enumerate 5 --use 'Bool'</code></pre>
+    <p>Expected: the two constant functions at DL 2, then the case analyses at DL 7 (three cases instead of <code>Bool</code>'s two — one node each). Try <code>(-&gt; D D)</code> too: identity and the three constants at DL 2, then case analyses whose motive prints as <code>D</code> itself — which works only because the generator registers goal-local declarations by name, a generativity subtlety Chapter 11 returns to.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch6">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 6</p>
+  <h2 class="chapter-title">One eliminator: elim</h2>
+  <p class="chapter-lede">Pattern matching, folds, and recursion are one construct — and because it is the only way to consume data, every Warp program terminates by construction.</p>
+
+  <p>Declaring data is half the story; the other half is using it. Warp has exactly one construct for consuming a datatype value, the <strong>eliminator</strong>:</p>
+  <pre><code>(elim scrutinee motive (case₁) (case₂) …)</code></pre>
+  <p>Squint and it's a <code>match</code>/<code>switch</code>: inspect the <em>scrutinee</em>, run the case for whichever constructor built it, with the constructor's fields in scope. Two upgrades distinguish it from the <code>match</code> you know, one small and one enormous.</p>
+  <p><strong>Upgrade 1 — recursion is included.</strong> For each <code>rec</code> field, the case additionally receives the result of <em>recursively eliminating that field</em> — an "induction hypothesis", delivered like an accumulator in a fold. Here is addition, the actual prelude definition, translated to surface syntax:</p>
+  <pre><code>(lam (m n)
+  (elim m (lam (_) Nat)          ; eliminate m; result type: Nat
+    (zero =&gt; n)                  ; m = zero:  return n
+    (suc  =&gt; (lam (k ih)         ; m = suc k: get k AND ih = k + n,
+                (suc ih)))))     ;            return suc (k + n)</code></pre>
+  <p>The <code>suc</code> case never calls anything: the recursive result <code>ih</code> arrives as an argument. <code>elim</code> at <code>Nat</code> <em>is</em> primitive recursion; at <code>List</code> it is <code>fold</code>; at <code>Bool</code> (no <code>rec</code> fields anywhere) it degenerates to <code>if</code>. Watch it compute — step through <code>add 2 3</code>:</p>
+
+  <div class="frame" id="stepper">
+    <span class="frame-label">Interactive · the eliminator, one step at a time</span>
+    <div class="term" id="stepper-view" style="margin:0.6rem 0; min-height:7.5em;"></div>
+    <div style="display:flex; gap:0.5rem; align-items:center;">
+      <button id="step-prev">‹ Back</button>
+      <button id="step-next" class="primary">Step ›</button>
+      <span id="step-count" class="smallcaps"></span>
+    </div>
+  </div>
+
+  <p><strong>Upgrade 2 — the motive.</strong> That second argument, <code>(lam (_) Nat)</code>, is the <em>motive</em>: a function computing <strong>the result type of the elimination, as a function of the value being inspected</strong>. For <code>add</code> it's constant — the answer is <code>Nat</code> whatever <code>m</code> is — and reads as noise. It stops being noise the moment types depend on values: eliminating a length-indexed vector can return a type that depends on the length; eliminating an equality proof (Chapter 9) <em>must</em> return a type that depends on the endpoints, and the motive is where that dependency is spelled. It also quietly explains the mystery syntax from Chapter 2's negation-that-wasn't: <code>(elim x0 (lam (x1.s) Bool) …)</code> — scrutinee, motive, cases. The <code>l</code> you'll see in kernel-level <code>elim</code> terms is just the universe the motive lands in. <span class="kern">kernel.py · infer_elim(), velim()</span></p>
+
+  <h3>Termination, by construction</h3>
+  <p>Now the payoff promised in Chapter 1. In Warp, <em>there is no other recursion</em>. No general <code>fix</code>, no named self-reference — the only way a computation revisits itself is the induction hypothesis of an <code>elim</code>, and that hypothesis is always computed on a <em>structurally smaller</em> value (a field of the scrutinee). Every chain of recursive calls descends a finite constructor tree, so every program halts. There is no termination checker to trust, appease, or find bugs in — non-termination is unwritable in exactly the way negative datatypes were unwritable in Chapter 5. What survives is everything expressible as structural recursion, which is more than it sounds: <code>add</code> and <code>mul</code> above; and the prelude builds comparison, <code>Vec</code> append, and all of Chapter 12's proofs from the same construct.</p>
+
+  <h3>Zero cases, and honest emptiness</h3>
+  <p>The degenerate cases are instructive. <code>elim</code> on <code>Empty</code> has <em>no cases to provide</em> — from a value of the empty type, you may conclude anything, vacuously. The enumerator discovers this "ex falso" principle by itself; here it finds the two lazy constant functions first, then the honest one that never needs an answer at all:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Empty Bool)' --enumerate 3 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 2]</span>  (lam (x0) true)
+<span class="dim">#001</span> <span class="dl">[DL 2]</span>  (lam (x0) false)
+<span class="dim">#002</span> <span class="dl">[DL 4]</span>  (lam (x0) (elim x0 (lam (x1.s) Bool) ))</div>
+  <p>Note what it means that <code>#002</code> typechecks with an empty case list, while the goal <code>Empty</code> itself came back <em>no inhabitants found</em> in Chapter 4: the machine can prove things <em>from</em> absurdity but cannot manufacture absurdity. That asymmetry is consistency, observed experimentally.</p>
+
+  <div class="frame quiz" data-answer="0">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">In the <code>add</code> definition above, what does <code>(add 0 n)</code> reduce to — and how many elimination steps does it take?</p>
+    <div class="opts">
+      <button class="opt"><code>n</code>, in one step — <code>0</code> is <code>zero</code>, so the <code>zero</code> case fires immediately</button>
+      <button class="opt"><code>n</code>, in <code>n</code> steps — it must count down the second argument</button>
+      <button class="opt">It's stuck — <code>0</code> is a value, not a constructor</button>
+    </div>
+    <div class="expl">One step: <code>add</code> eliminates its <em>first</em> argument, and <code>0 = zero</code> selects the <code>zero</code> case, which returns <code>n</code> outright. The second argument is never inspected — which is why, in Chapter 12, the theorem <code>add 0 k = k</code> will be free (it's true <em>by computation</em>) while <code>add k 0 = k</code> will genuinely require induction. Direction matters when recursion is structural.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 6.1</span>Find negation</summary>
+    <p>Push the <code>(-&gt; Bool Bool)</code> enumeration far enough to see actual negation appear, and note its DL:</p>
+    <pre><code>python3 generate.py --goal '(-&gt; Bool Bool)' --enumerate 12 --use ''</code></pre>
+    <p>Negation arrives as #010: <code>(lam (x0) (elim x0 (lam (x1.s) Bool) (false =&gt; true) (true =&gt; false)))</code>, one of the nine DL-6 case analyses (each branch independently spells <code>true</code>, <code>false</code>, or <code>x0</code>). Same skeleton as the disguised identity; the truth table lives entirely in the branches.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 6.2</span>Write multiplication by hand</summary>
+    <p>Using <code>add</code>, define <code>mul</code> as an <code>elim</code> the way the prelude does, before peeking: eliminate <code>m</code>; <code>zero =&gt; 0</code>; <code>suc =&gt; (lam (k ih) (add n ih))</code>. Verify your understanding by checking the prelude's version. <span class="kern">prelude.py · define('mul', …)</span></p>
+  </details>
+</section>
+
+<section class="chapter" id="ch7">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 7</p>
+  <h2 class="chapter-title">The judge: checking and evaluation</h2>
+  <p class="chapter-lede">The typechecker is an interpreter with opinions. Two hundred lines of it decide everything the generator will ever be allowed to emit.</p>
+
+  <p>Every term the generator dreams up faces the kernel, and the kernel's verdict is the only ground truth in the system. This chapter is how the verdict is reached. It's also where dependent types stop being philosophy and become engineering: because types can contain programs, <em>the checker must run programs to compare types</em>.</p>
+
+  <h3>Two modes: infer and check</h3>
+  <p>Chapter 3 flagged that lambdas carry no annotations. The trick that makes this work is <strong>bidirectional typechecking</strong>: two mutually recursive judgments instead of one.</p>
+  <p><strong>Infer</strong> (given a term, compute its type) handles terms whose type is self-evident: variables (look them up), universes (<code>U l : U (l+1)</code>), Pi types, applications (infer the function, check the argument against its domain), <code>let</code>, declarations, <code>elim</code>. <strong>Check</strong> (given a term <em>and</em> a candidate type, validate) handles the two constructs whose type is <em>not</em> self-evident: <code>lam</code> — which could inhabit many Pis — and <code>con</code> — since many datatypes may share a constructor name. Checking a <code>lam</code> against a Pi pushes the bound variable into scope and checks the body; checking anything inferable just infers and compares. <span class="kern">kernel.py · infer(), check()</span></p>
+  <p>This division is why Warp terms are annotation-free without any Hindley–Milner-style unification: <em>information flows from the goal</em>. And it is exactly the shape of the generator: <code>--goal</code> is a checking judgment run in reverse. The bidirectional split even dictates a rule you'll meet twice more (Chapters 10 and 11): a <code>let</code>-bound value must be <em>inferable</em>, because <code>let</code> has no annotation slot to check a bare lambda against.</p>
+
+  <h3>Conversion: when are two types "the same"?</h3>
+  <p>The application rule says: check the argument against the function's domain. But suppose the domain is <code>(Vec Nat (add 1 1))</code> and the argument has type <code>(Vec Nat 2)</code>. Are those the same type? They are — <em>if you run the addition</em>. Dependent typechecking constantly faces such questions, and the relation that answers them is called <strong>definitional equality</strong> (or conversion): two types are interchangeable when they compute to the same shape. Remember this term; when Chapter 9 introduces its counterpart, <em>propositional</em> equality, the contrast between "the checker can see it by running" and "you must prove it" becomes the most important distinction in the book.</p>
+  <p>How does the kernel run things? A technique with an intimidating name and a friendly nature: <strong>normalization by evaluation</strong> (NbE). Instead of rewriting syntax step by step, the kernel <em>evaluates</em> terms into Python values — closures for functions, constructor trees for data — using an ordinary environment-passing interpreter. <span class="kern">kernel.py · eval_(), vapp(), velim()</span>. The one twist: an unknown, like a lambda's bound variable, evaluates to a <em>neutral</em> value — a frozen "I don't know yet" that accumulates whatever applications and eliminations pile onto it. Conversion then compares values structurally, applying both sides to fresh unknowns to peer under lambdas (with eta: a function equals anything that behaves like it pointwise). <span class="kern">kernel.py · conv()</span>. When output is needed, values are read back into syntax — <code>quote()</code>. Evaluate, compare, read back: the interpreter <em>is</em> the type theory's engine.</p>
+
+  <div class="aside"><span class="smallcaps">Where the effort actually goes</span><br>
+  Notice what the kernel does <em>not</em> contain: no positivity checker (Chapter 5 made bad datatypes unwritable), no termination checker (Chapter 6 made loops unwritable), no unifier, no separate normalizer for types. Design decisions upstream deleted the components — famously the buggiest ones in proof-assistant history — that other kernels must trust. What remains is an interpreter, a comparator, and the two judgments. This is the sense in which Warp's elegance is <em>measured at the sampler</em>: a small trusted base whose canonical values are first-order constructor trees is what makes Part IV's generator both simple and fast.</div>
+
+  <h3>let is transparent</h3>
+  <p>One construct got only a nod so far. <code>(let (x e₁) e₂)</code> binds <code>x</code> to the <em>value</em> of <code>e₁</code> — not to a frozen unknown. The body's type may mention <code>x</code>, and conversion sees straight through it, because the environment literally maps <code>x</code> to the evaluated value. Definitional transparency costs nothing; there's no delta-unfolding machinery because there's nothing to unfold — evaluation already substituted. The consequences for the prior (sharing!) are Chapter 10's climax.</p>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Which of these can the kernel <em>infer</em> a type for, with no goal supplied?</p>
+    <div class="opts">
+      <button class="opt"><code>(lam (x) x)</code> — it's obviously the identity</button>
+      <button class="opt"><code>(con zero)</code> — it's obviously a Nat</button>
+      <button class="opt"><code>(add 1)</code> — an application of a known function</button>
+    </div>
+    <div class="expl">Only the application. <code>(lam (x) x)</code> inhabits <code>(-&gt; A A)</code> for <em>every</em> A — no single answer exists, so <code>lam</code> lives in checking mode. <code>zero</code> could be a constructor of any declaration that names one — also checking mode. But <code>(add 1)</code> starts from a variable whose type is on record, so inference walks the application spine: <code>add : (-&gt; Nat Nat Nat)</code>, argument checks, result <code>(-&gt; Nat Nat)</code>. Spines-are-inferable is why spines get special billing in the generator (Chapter 11) and why only spines can be <code>let</code>-bound.</div>
+  </div>
+</section>
+
+<section class="chapter" id="ch8">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 8</p>
+  <h2 class="chapter-title">Dependency arrives: indexed types</h2>
+  <p class="chapter-lede">A type with a value-shaped hole in it. This is the chapter where the language starts saying things no simply-typed system can.</p>
+
+  <p>Everything so far — functions, universes, datatypes, the eliminator — has a counterpart in ordinary typed programming. Now the counterparts run out. A datatype declaration may take an <strong>index telescope</strong>: value parameters that vary from constructor to constructor. The classic first example is length-indexed vectors. In goal syntax (from the README, naming it with <code>let</code> per Chapter 5's generativity rule):</p>
+  <pre><code>(data VN ((n Nat))                          ; indexed by a Nat
+  (nil                        -&gt; 0)          ; nil    : VN 0
+  (cons (k Nat) (x Nat) (xs rec k) -&gt; (suc k)))  ; cons … : VN (suc k)</code></pre>
+  <p>Read the arrows as "lands at": each constructor declares <em>which</em> <code>VN n</code> it builds. <code>nil</code> is a vector of length 0 and nothing else; <code>cons</code> takes a length <code>k</code>, a head, a tail <em>of length exactly k</em> (recursive fields specify their indices too — <code>(xs rec k)</code>), and lands at length <code>k+1</code>. The type system now tracks lengths: <code>(-&gt; (VN 3) (VN 3))</code> is the type of length-preserving functions on 3-vectors, and heads of non-empty vectors never need a "what if it's empty" case.</p>
+
+  <h3>How checking an indexed constructor works</h3>
+  <p>The kernel rule is disarmingly direct. To check <code>(con c args…)</code> against a fully applied datatype <code>D i₁ … iₖ</code>: check the fields left to right — each field's type may depend on the fields before it — then evaluate the constructor's declared result indices and compare them, <em>definitionally</em> (Chapter 7's relation, so computation is free), with the goal's indices. <span class="kern">kernel.py · check(), 'con' case</span>. Match: accepted. Mismatch: rejected. That's the entire theory of indexed families in Warp — no unification, no equality constraints compiled behind your back.</p>
+  <p>Watch it select inhabitants. <code>Fin n</code>, from the prelude, is the type of numbers strictly below <code>n</code> — <code>fz</code> lands at any <code>suc k</code> (zero is below any positive bound) and <code>fs</code> bumps both the number and the evidence:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(Fin 3)' --enumerate 3 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 4]</span>  (fz 2)
+<span class="dim">#001</span> <span class="dl">[DL 7]</span>  (fs 2 (fz 1))
+<span class="dim">#002</span> <span class="dl">[DL 9]</span>  (fs 2 (fs 1 (fz 0)))</div>
+  <p>Exactly three inhabitants — 0, 1, 2 — and a fourth will never be found, because no assignment of fields makes the result index equal <code>3</code>… er, makes it equal the goal's index. The generator produces candidates and lets the index check veto them; Chapter 11 names this <em>generate-and-check</em> and prices it.</p>
+
+  <h3>Dependent functions, for real this time</h3>
+  <p>Chapter 3 promised a Pi whose codomain uses its argument. With indexed types in hand, they're everywhere. "For every n, a number below n+1":</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (n Nat) (Fin (suc n)))' --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 3]</span>  (lam (x0) (fz x0))
+           (fz 0) (fz 1) (fz 2) (fz 3) (fz 4) (fz 5) (fz 6) (fz 7)</div>
+  <p>The returned <em>value</em> <code>(fz x0)</code> mentions the argument because the returned <em>type</em> <code>(Fin (suc x0))</code> does. The tabulation shows the family: at each input, an inhabitant of a different type. This is the general pattern that makes Part IV interesting — a dependent goal is a whole indexed family of search problems wearing one Pi.</p>
+
+  <h3>And dependent pairs</h3>
+  <p>Pi's mirror image: <code>Sig</code>, the dependent <em>pair</em> — a value <code>a : A</code> together with a value of <code>B a</code>, a type computed from the first component. It's not a primitive; it's a two-field declaration where the second field's type mentions the first field <span class="kern">prelude.py · define('Sig', …)</span>. Read <code>(Sig A B)</code> as "an A such that B" — an existential. Chapter 2's search goal was exactly this: <code>(Sig Nat (lam (n) (Id Nat n 2)))</code>, "a number such that it equals 2", solved by <code>(pair 2 refl)</code>. When Chapter 14 needs "a type, together with a value of it", it will reach for the same shape one universe up.</p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Why does <code>(fz 2)</code> — and not <code>(fz 3)</code> or a bare <code>fz</code> — inhabit <code>(Fin 3)</code>?</p>
+    <div class="opts">
+      <button class="opt"><code>fz</code> means zero, and 2 is its value's magnitude</button>
+      <button class="opt"><code>fz</code>'s field is the bound's predecessor: it lands at index <code>suc k</code>, and <code>suc 2 ≡ 3</code> matches the goal</button>
+      <button class="opt">The generator tried 0, 1, 2 in order and 2 was accepted first</button>
+    </div>
+    <div class="expl">The declaration is <code>(fz (k Nat) -&gt; (suc k))</code>: the field is the <em>index bookkeeping</em>, not the number's value — <code>(fz 2)</code> represents zero-below-three. Checking evaluates the result index <code>suc 2</code> and compares definitionally with the goal's <code>3</code>: equal, accepted. <code>(fz 3)</code> would land at <code>Fin 4</code> — vetoed. This also explains the DLs in the run: the "small" value 0 costs 4 nodes because its index argument is a unary numeral. Honest pricing includes the bookkeeping.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 8.1</span>Vectors, inhabited</summary>
+    <p>Using the <code>VN</code> declaration above, enumerate 3 inhabitants of <code>(-&gt; (VN 1) (VN 1))</code> (wrap it in the <code>let</code>). Before running: what is the least inhabitant, and can any inhabitant change the length? Check against the real output — #000 is <code>(lam (x0) x0)</code> at DL 2, and #001 rebuilds a fresh singleton <code>(cons 0 0 nil)</code>; nothing of type <code>(VN 1)</code> can have any other length.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch9">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part II · The Language · Chapter 9</p>
+  <h2 class="chapter-title">Equality is a datatype: Id and J</h2>
+  <p class="chapter-lede">The most audacious move in type theory: "a = b" is just another indexed type, "it's true" is just another constructor, and proving is just another kind of programming.</p>
+
+  <p>You have now seen every kernel construct. So here is a question with no new machinery available to answer it: <em>what is a proof that two things are equal?</em></p>
+  <p>Warp's answer — Martin-Löf's answer — is a three-line library declaration. For a type <code>A</code> and a fixed element <code>a</code>, declare an indexed family <code>Id A a : A → U0</code> with exactly one constructor: <span class="kern">prelude.py · define('Id', …)</span></p>
+  <pre><code>(data Id ((b A))          ; indexed by the "other side"
+  (refl -&gt; a))            ; one constructor, landing ONLY at index a</code></pre>
+  <p><code>Id A a b</code> is a type — read "a equals b (in A)". Its only constructor, <code>refl</code>, lands at index <code>a</code> itself. So when does <code>refl</code> check against <code>Id A a b</code>? Apply Chapter 8's rule mechanically: evaluate the result index (<code>a</code>), compare <em>definitionally</em> with the goal's index (<code>b</code>). The consequence is wonderful: <strong><code>refl</code> proves every equation the evaluator can see, and nothing else.</strong></p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(Id Nat (add 2 2) 4)' --enumerate 1 --use ''</span>
+<span class="dim">#000</span> <span class="dl">[DL 1]</span>  refl</div>
+  <p>One node. The checker evaluated <code>add 2 2</code>, got <code>4</code>, matched the index. This is the promised payoff of Chapter 7's distinction: <em>definitional</em> equality is what computation settles silently, and <code>Id</code> — <em>propositional</em> equality — is how the language talks about equality as a fact worth proving. The two meet at exactly one point: <code>refl</code>, the bridge that turns "the evaluator can see it" into "it is on the record".</p>
+
+  <h3>Using an equation: J is just elim</h3>
+  <p>Producing equalities is <code>refl</code>; <em>consuming</em> them is — of course — <code>elim</code>. What does case analysis on a proof <code>p : Id A a b</code> look like? There is one case, <code>refl</code>, and that case only ever arises when <code>b</code> is <code>a</code>. So the eliminator says: <em>to prove something about a, b, and p, it suffices to prove it when b is literally a and p is literally refl</em>. In type-theory books this principle is called <strong>J</strong>. In Warp it is not a rule — it's what the generic eliminator happens to say when pointed at this declaration. The motive (Chapter 6's "result type as a function of the scrutinee") is essential now: it abstracts over the index <code>b</code> <em>and</em> the proof, which is how the conclusion gets to mention both.</p>
+  <p>Watch it in a real proof — symmetry, as the enumerator discovered it in Chapter 1, now fully legible:</p>
+  <pre><code>(lam (x0 x1 x2)                          ; a, b, p : Id Nat a b
+  (elim x2                               ; eliminate the PROOF
+    (lam (i3.0 x3.s) (Id Nat i3.0 x0))   ; motive: for any endpoint i and proof,
+                                         ;   "i equals a"
+    (refl =&gt; refl)))                     ; when b is a: a = a, by refl</code></pre>
+  <p>The motive instantiated at the actual endpoint <code>b</code> gives the goal <code>Id Nat b a</code>; the single case owes it only at <code>i = a</code>, where it collapses to <code>Id Nat a a</code> — one <code>refl</code>. That's the entire proof, and the eliminator's computation rule (the same <code>velim</code> that ran <code>add</code>) makes it <em>compute</em>: applied to an actual <code>refl</code>, the proof returns <code>refl</code>. Transitivity is the same trick — eliminate the second proof, motive <code>"a equals the moving endpoint"</code>, and the case hands back the first proof unchanged:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (a Nat) (pi (b Nat) (pi (c Nat) (-&gt; (Id Nat a b) (Id Nat b c) (Id Nat a c)))))' --enumerate 1 --use '' --max-size 12</span>
+<span class="dim">#000</span> <span class="dl">[DL 9]</span>  (lam (x0 x1 x2 x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat x0 i5.0)) (refl =&gt; x3)))</div>
+
+  <div class="aside"><span class="smallcaps">Why this matters beyond elegance</span><br>
+  Because equality is a datatype, everything already built applies to it with no new code: the checker checks proofs (Chapter 7), the DL prior prices them (Chapter 10), and the enumerator <em>enumerates</em> them (Chapter 12). "Proof search" will not be a feature added to the generator; it is the generator, meeting a one-constructor indexed family whose index check is very picky. Meanwhile the false equations stay honest: <code>(Id Nat 0 1)</code> has no constructor landing at that index pair, and predicativity (Chapter 4) keeps it that way — the type is simply empty, and enumeration reports nothing.</div>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">From Chapter 6: <code>add</code> recurses on its <em>first</em> argument. Which of these goals does <code>refl</code> alone prove, for a variable <code>k</code> bound by a Pi?</p>
+    <div class="opts">
+      <button class="opt">Both <code>(Id Nat (add 0 k) k)</code> and <code>(Id Nat (add k 0) k)</code> — addition is commutative</button>
+      <button class="opt">Neither — <code>k</code> is unknown, so nothing computes</button>
+      <button class="opt">Only <code>(Id Nat (add 0 k) k)</code> — the eliminator fires on the known first argument</button>
+    </div>
+    <div class="expl">With <code>m = 0</code> the eliminator selects the <code>zero</code> case and returns <code>k</code>: the index check sees <code>k ≡ k</code> and <code>refl</code> is accepted. With <code>m = k</code>, an unknown, the elimination is stuck (a neutral value, Chapter 7), and <code>add k 0</code> does not <em>definitionally</em> equal <code>k</code> — even though it's true. Truths computation can't see need real proofs: induction. That is Chapter 12's opening act.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 9.1</span>The other symmetry</summary>
+    <p>The discovered <code>sym</code> eliminated the proof with motive "endpoint equals <code>a</code>". Write down (on paper) the alternative motive that would make the same skeleton prove <code>cong</code> — "if a = b then f a = f b" for a fixed <code>f : Nat -&gt; Nat</code> — then verify the enumerator agrees:</p>
+    <pre><code>python3 generate.py --goal '(pi (f (-&gt; Nat Nat)) (pi (a Nat) (pi (b Nat) (-&gt; (Id Nat a b) (Id Nat (f a) (f b))))))' --enumerate 1 --use '' --max-size 14</code></pre>
+    <p>Solution sketch: eliminate the proof with motive <code>(lam (i s) (Id Nat (f a) (f i)))</code>; the <code>refl</code> case owes <code>Id Nat (f a) (f a)</code> — <code>refl</code> again.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch10">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part III · The Ruler · Chapter 10</p>
+  <h2 class="chapter-title">Description length</h2>
+  <p class="chapter-lede">Every ordering needs a ruler. Warp's is brutally simple — one node per construct — and its integrity is defended in two places you might not expect.</p>
+
+  <p>"Simplest first" only means something once <em>simple</em> is a number. Warp's measure is <strong>description length</strong> (DL): count one for every syntactic construct in the term — every <code>lam</code>, <code>pi</code>, application, variable, universe, constructor, <code>let</code>, <code>elim</code>, and every piece of a <code>data</code> declaration. <span class="kern">kernel.py · count_nodes()</span>. That last clause matters: declarations are terms (Chapter 5), so a sampled datatype is priced by the same ruler as everything else — a type definition is not free context, it's part of the description.</p>
+  <p>Why care so much about a node count? Because in a generator, <strong>the measure is the prior</strong>. Enumeration presents candidates in DL order; sampling (Chapter 13) draws with probability decaying geometrically in DL. Whatever the ruler undercounts becomes free and floods the output; whatever it overcounts vanishes. A simplicity prior is a claim about what "typical" data looks like, and Warp's claim is the minimum-description-length one: a program's weight should track the cost of writing it down.</p>
+
+  <h3>Two places the ruler is defended</h3>
+  <p><strong>No literal loophole.</strong> In most languages, <code>7</code> and <code>7000000</code> cost the same to write. Under a DL prior that's a subsidy: huge constants would be as "simple" as small ones. Warp refuses: a numeral is its constructor tree, so <code>7</code> costs 8 nodes and <code>7000000</code> costs 7,000,001. Expensive big numbers aren't a bug — they're the claim that magnitude is complexity, <em>under the unary representation</em>. And representation is a modelling choice, not a stipulation: declare a binary-digits datatype and its numerals cost O(log n); the prior prices whichever representation you actually use. Warp's predecessor (Weft) needed a special per-digit literal rule in the kernel to get this effect; in Warp it's a theorem about a library choice.</p>
+  <p><strong>Sharing is real, so the prior must see it.</strong> Consider a term that uses the same expensive subterm three times. As a tree it pays three times; as a program with a local name it pays once plus three cheap references. Which is the "true" complexity? Program-length complexity — the Kolmogorov-flavored notion MDL descends from — says the shared spelling: descriptions may name and reuse. <code>let</code> is how Warp's prior agrees. Binding a subterm once and referencing it by a 1-node variable moves the measure from <em>tree size</em> toward <em>DAG size</em>. A striking corollary, embraced deliberately: iterated-doubling terms describe values of size 2ⁿ in O(n) nodes — so evaluation is guarded by fuel, not by any pretense that term size bounds work.</p>
+  <p>Here is sharing surfacing in the wild — a sampler run over an uninterpreted signature (Chapter 14 explains <code>--postulate</code>); note <code>k1.0</code>, bound once and used three times:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; F F)' --samples 6 --seed 2 --postulate 'F=U0' --postulate 'fadd=(-&gt; F F F)' --postulate 'e=F' --use ''</span>
+<span class="dim">#002</span> <span class="dim">[32 nodes]</span>  (lam (x0) (fadd (let (k1.0 (fadd (fadd (fadd x0 x0) x0) (fadd x0 x0)))
+                        (fadd (fadd k1.0 k1.0) k1.0)) x0))</div>
+  <p>The generator's <code>let</code> discipline keeps the ruler unambiguous. It emits <code>let</code> only in <strong>maximal-sharing form</strong>: the bound value must be a non-variable <em>inferable</em> term (an application spine — Chapter 7 said why nothing else can be inferred), and the body must use the name at least twice. An unused let is dead code; a single-use let always loses to inlining by exactly one node. Ruling both out means no term ever has two competing generated spellings of trivially equal cost — <code>let</code> appears precisely where sharing genuinely pays. <span class="kern">generate.py · enum_lets(), count_uses()</span></p>
+  <p>One special price remains — motives are charged 1 node when mechanically derived from the goal — but it belongs to the proof-search story, so it waits for Chapter 12.</p>
+
+  <div class="frame" id="dlcounter">
+    <span class="frame-label">Interactive · the ruler itself</span>
+    <p style="margin-top:0">Type any goal-syntax term and get its node count, computed by the same rules as <code>count_nodes</code> (numerals expand to constructor trees; <code>-&gt;</code> desugars to <code>pi</code>):</p>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+      <input type="text" id="dl-input" value="(lam (x0) (add x0 x0))" style="flex:1; min-width: 240px; font-family: var(--mono); font-size: 0.8rem;" aria-label="term to measure">
+      <button class="primary" id="dl-go">Count</button>
+    </div>
+    <div style="margin-top:0.6rem; display:flex; gap:0.4rem; flex-wrap:wrap;">
+      <button class="dl-preset">7</button>
+      <button class="dl-preset">(pair 2 refl)</button>
+      <button class="dl-preset">(lam (x0) (suc x0))</button>
+      <button class="dl-preset">(-&gt; Nat (-&gt; Nat Nat))</button>
+      <button class="dl-preset">(data Color (red) (green) (blue))</button>
+      <button class="dl-preset">(let (k (add 2 2)) (mul k k))</button>
+    </div>
+    <div class="term" id="dl-out" style="margin-bottom:0; min-height:3.2em;"></div>
+  </div>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Without the widget: what is the DL of <code>(lam (x0) (add x0 x0))</code>? Remember application is binary — <code>(add a b)</code> is <code>((add a) b)</code>.</p>
+    <div class="opts">
+      <button class="opt">4 — lam, add, x0, x0</button>
+      <button class="opt">6 — lam, two application nodes, and three variables</button>
+      <button class="opt">5 — lam, one application, three variables</button>
+    </div>
+    <div class="expl">Six: the lambda (1), the curried application <code>((add x0) x0)</code> contributing two <code>app</code> nodes (2), and the variables <code>add</code>, <code>x0</code>, <code>x0</code> (3). Library names are variables — one node — which is itself a prior decision: a rich <code>--use</code> vocabulary makes everything built from it cheaper. Chapter 15 turns that into a dataset-design knob.</div>
+  </div>
+</section>
+
+<section class="chapter" id="ch11">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 11</p>
+  <h2 class="chapter-title">Enumeration</h2>
+  <p class="chapter-lede">At every goal, only a handful of moves are even grammatical. The enumerator's whole art is reading them off the goal's head — and never trying anything else.</p>
+
+  <p>You've now watched a dozen enumerations. This chapter is how they work — and the answer is smaller than you'd guess. The enumerator asks one question of the goal: <em>what is your head?</em> Each head licenses a short, fixed menu of <strong>productions</strong>: <span class="kern">generate.py · _enum_at()</span></p>
+  <div class="tablewrap"><table>
+    <tr><th>Goal head</th><th>Productions</th></tr>
+    <tr><td><strong>Pi</strong></td><td>a lambda, then recurse inside (the only move — Chapter 3)</td></tr>
+    <tr><td><strong>datatype</strong></td><td>its constructors, fields enumerated left-to-right against their (dependent) types</td></tr>
+    <tr><td><strong>universe</strong></td><td>in-scope base types; Pi types (domain, then codomain <em>with the domain's variable in scope</em>)</td></tr>
+    <tr><td><em>any goal</em></td><td>in-scope variables of matching type; application spines of in-scope functions; eliminations of in-scope data; <code>let</code> in maximal-sharing form</td></tr>
+  </table></div>
+  <p>That's the entire grammar of the search space. Enumeration then runs sizes 1, 2, 3, … and at each size generates every production whose parts can be budgeted to fit — so output is exhaustive in DL order by construction. Three refinements do the heavy lifting:</p>
+  <p><strong>Generate-and-check at indexed goals.</strong> For a constructor of an indexed family (Chapter 8), candidate fields are enumerated first, then the result indices are evaluated and compared with the goal's — mismatches discarded. No unification machinery; the checker's own veto is the filter. This is the deliberate tractability trade: where the goal is plain data the veto never fires and enumeration is cheap; where the goal is a theorem (<code>Id</code>'s index check is maximally picky) the same veto makes the search honest. The cost lands exactly where the difficulty is.</p>
+  <p><strong>Spines, pruned.</strong> Application spines — <code>(add x0 1)</code>, <code>(mul (add x0 x0) 2)</code> — are enumerated head-first: pick an in-scope function, enumerate arguments recursively, accept when the final type converts to the goal. One cheap test avoids most dead ends: saturate the head's type with dummies and compare <em>heads</em> — a spine ending in <code>Nat</code> can never meet a <code>Bool</code> goal, so no argument enumeration is even attempted. <span class="kern">generate.py · head_compatible()</span></p>
+  <p><strong>Memoization by scope, not just by goal.</strong> Results are cached per (goal, size, <em>scope signature</em>) — the signature includes the types of everything in scope and the <em>definitions</em> of let-bound values, since a transparent definition (Chapter 7) can change what typechecks. Sub-searches repeat massively across sizes; the cache is what makes exhaustive search practical. <span class="kern">generate.py · enum_at(), Scope.sig</span></p>
+
+  <div class="frame" id="explorer">
+    <span class="frame-label">Interactive · enumeration explorer</span>
+    <p style="margin-top:0">Every run below is genuine output. Pick a goal; read the productions back out of the results — lambdas at Pis, constructors at data, spines and elims from scope:</p>
+    <select id="exp-select" aria-label="choose a goal" style="max-width:100%"></select>
+    <div class="term" id="exp-out" style="margin-bottom:0"></div>
+  </div>
+
+  <div class="aside"><span class="smallcaps">A generativity fine-print</span><br>
+  Generativity (Chapter 5) sets a trap here that the generator must actively defuse. Motive synthesis works by quoting the goal back to syntax and re-evaluating it — but re-evaluating a <code>data</code> form mints a <em>fresh</em> type that no longer matches the goal-local one, so a motive targeting a goal-declared datatype would always be rejected, and eliminations <em>into</em> such types would be silently unreachable (this was a real bug, found while writing this chapter). The cure is the same one the prelude uses for its own types: every goal-local declaration is hoisted to a hidden root-scope name and <em>registered</em>, making readback identity-preserving — quote emits the name, and the name evaluates to the original type. <span class="kern">generate.py · register_local_data()</span>. One honest residue remains: a declaration that closes over a <em>locally bound</em> variable (a <code>data</code> under a binder that uses it) has no stable global name, can't be hoisted, and keeps the old behavior — no eliminations into it are generated.</div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 11.1</span>Feel the vocabulary knob</summary>
+    <p>Enumerate <code>(-&gt; Nat Nat)</code> twice — once with <code>--use ''</code> and once with the default exposure (<code>add, mul, Nat, Bool</code>) — to 10 inhabitants each. Watch spines appear in the second run (<code>(lam (x0) (add x0 x0))</code> at DL 6 and friends) that are unreachable from scratch at that size. The library is part of the prior.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 11.2</span>Break the pruner (fail to)</summary>
+    <p>Why does the enumerator never attempt <code>(lam (x0) (add …))</code> against the goal <code>(-&gt; Nat Bool)</code>? Answer: <code>add</code>'s saturated result head is <code>Nat</code>; the goal body's head is <code>Bool</code>; <code>head_compatible</code> vetoes the spine before any arguments are tried. Confirm no <code>add</code> ever appears: <code>python3 generate.py --goal '(-&gt; Nat Bool)' --enumerate 12</code>.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch12">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 12</p>
+  <h2 class="chapter-title">Proof search for free</h2>
+  <p class="chapter-lede">Nothing in the enumerator knows what a theorem is. Add one pricing rule for motives, and the same machine that lists functions starts discovering induction proofs.</p>
+
+  <p>Chapter 9 left a cliffhanger: <code>add 0 k = k</code> is free (computation sees it), but <code>add k 0 = k</code> is <em>stuck</em> — true, yet invisible to the evaluator, because <code>add</code> recurses on the unknown <code>k</code>. Every proof of it must do induction: eliminate <code>k</code>, prove the base, prove the step given the induction hypothesis. Chapter 6's <code>elim</code> has everything needed… except one awkward piece of pricing.</p>
+
+  <h3>The motive problem</h3>
+  <p>To eliminate <code>k</code> when the goal is <code>(Id Nat (add k 0) k)</code>, the motive must be "the goal, with <code>k</code> abstracted out": <code>(lam (m) (Id Nat (add m 0) m))</code>. That's a large term — and enumerated from scratch it would cost its full size, pushing routine induction proofs absurdly deep into the search order. But notice what the motive actually <em>is</em>: the goal you already wrote down, with some occurrences of the scrutinee replaced by a hole. The information content isn't the term — it's <em>which occurrences to abstract</em>.</p>
+  <p>So the generator synthesizes motive candidates by <strong>goal abstraction</strong>: take the goal, take the set of occurrences of the scrutinee (and, for indexed scrutinees, its index values), and for every subset of those occurrence-slots, abstract that subset into motive variables. The empty subset is the constant motive (Chapter 6's boring case); the full subset is complete generalization; the subsets in between are the classic "generalize before you induct" moves, including the partial ones proof texts teach as an art. Unsound choices are cheap to reject — the candidate simply fails to typecheck against the motive type. Each surviving candidate is charged <strong>one node</strong>, because one abstraction choice is one decision, the goal itself having already been paid for. Free-form motives — enumerated at the motive type like any other term — remain available at full price, so nothing is lost, and at larger budgets the enumerator really does propose motives no abstraction of the goal could produce. <span class="kern">generate.py · abstraction_motives(), enum_elims()</span></p>
+
+  <h3>Watching it work</h3>
+  <p>With motives priced, "proof search" is nothing at all: enumerate the theorem type. You have already read the discovered <code>sym</code> (Chapter 9) — goal abstraction produced its motive by abstracting the index <code>b</code>. The induction showcase, found in well under a second:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(pi (k Nat) (Id Nat (add k 0) k))' --enumerate 1 --use 'Nat' --max-size 26</span>
+<span class="dim">#000</span> <span class="dl">[DL 17]</span>  (lam (x0) (elim x0
+    (lam (x1.s) (Id Nat (elim x1.s (lam (%1) Nat) (suc =&gt; (lam (%1 %2) (suc %2))) (zero =&gt; 0)) x1.s))
+    (suc =&gt; (lam (x1 x2) (elim x1 …
+        (suc =&gt; (lam (x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat (suc (suc …)) (suc i5.0))) (refl =&gt; refl)))) …)))
+    (zero =&gt; refl)))
+           refl refl refl refl refl refl refl refl</div>
+  <p>Read the skeleton, not the noise: induction on <code>x0</code> (the outer <code>elim</code>); a motive that is the goal with <code>k</code> abstracted — the inlined <code>add</code> is why it looks bulky; base case <code>refl</code> (at <code>zero</code>, computation takes over — Chapter 9's checkpoint); and a step case that <em>rewrites by the induction hypothesis</em> using a J-elimination (the inner <code>elim x4 … (refl =&gt; refl)</code>), a move nobody taught it. The tabulation row at the bottom is the proof <em>running</em>: at every input it computes to <code>refl</code>, as a proof-by-induction must. This proof's tree size is far above 17 — the DL discount is the motive rule making induction affordable, which is the entire point.</p>
+  <p>Note also what an honest engine does when a goal is false or out of reach: Chapter 4's <code>Empty</code> search returned <em>no inhabitants of size ≤ 9</em>. There is no "failed" state distinct from "not found at this budget" — semidecidability worn openly. Chapter 15 turns even that into a dataset feature (hard-negative mining by budget).</p>
+
+  <div class="frame quiz" data-answer="0">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Goal abstraction for <code>sym</code> abstracted occurrences of the <em>index</em> <code>b</code> from the goal <code>(Id Nat b a)</code>… but wait — the goal mentions <code>b</code> once and <code>a</code> once. Why doesn't the enumerator also need to abstract <code>a</code>?</p>
+    <div class="opts">
+      <button class="opt">Because <code>a</code> isn't the scrutinee or one of its indices — it stays fixed, and the motive may mention it freely</button>
+      <button class="opt">It does — the motive abstracts every variable in the goal</button>
+      <button class="opt">Because <code>a</code> and <code>b</code> are definitionally equal once the proof is <code>refl</code></button>
+    </div>
+    <div class="expl">The motive's job (Chapter 6) is to express how the result type varies <em>with the thing being eliminated</em> — here the proof <code>p : Id Nat a b</code>, whose telescope is its index <code>b</code> plus the proof itself. <code>a</code> is a bystander; motives close over bystanders like any lambda closes over its environment. The abstraction-slot set is exactly {occurrences of <code>b</code>'s value, occurrences of the scrutinee} — small, finite, and priced at one node per choice.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 12.1</span>The free direction, priced</summary>
+    <p>Predict the DL of the least proof of <code>(pi (k Nat) (Id Nat (add 0 k) k))</code> — then run it. Answer: DL 2 — <code>(lam (x0) refl)</code>. One direction of a symmetric-looking fact costs 2, the other 17. Structural recursion has a grain; Chapter 15 exploits exactly this asymmetry to grade dataset difficulty.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 12.2</span>Your first discovered theorem</summary>
+    <p>Ask for <code>(pi (n Nat) (Id Nat (mul 1 n) n))</code> with <code>--use 'Nat'</code> and a generous <code>--max-size</code>. Before running, decide: is this the free direction or the induction direction? (Hint: <code>mul 1 n</code> unfolds to <code>add n (mul 0 n)</code> → <code>add n 0</code> — the <em>stuck</em> one. Expect induction.)</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch13">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 13</p>
+  <h2 class="chapter-title">Sampling under the prior</h2>
+  <p class="chapter-lede">Enumeration walks the space; sampling throws darts weighted by simplicity. And at a universe goal, the darts start inventing types.</p>
+
+  <p>Exhaustive DL order is perfect for search and for small spaces, but a dataset usually wants <em>draws from a distribution</em> — diverse, sized-varied, duplicable-on-purpose. That's <code>--samples</code>. The mechanism: <span class="kern">generate.py · sample_at(), sample_goal()</span></p>
+  <p><strong>Draw a budget, then descend.</strong> Each sample first draws a size budget from a geometric-flavored distribution (an exponential over <code>--tau</code>, offset by <code>--min-budget</code>, capped by <code>--max-budget</code>), then walks the same production menu as Chapter 11 — weighted coin-flips choosing among variables, constructors, spines, eliminations, <code>let</code>s — spending budget as it goes. Bigger budget, deeper terms; the budget distribution is the prior.</p>
+  <p><strong>Reject and retry.</strong> The descent can die: an indexed constructor's result indices may miss the goal (Chapter 11's generate-and-check veto), evaluation may exhaust fuel, a branch may dead-end. Failures are simply rejected and redrawn. The distribution you end up sampling is therefore not the raw prior but <em>the prior conditioned on typeability and feasibility</em> — which is exactly the honest thing: the weight a term deserves, given that it exists. Duplicates are expected and labeled (<code>(dup)</code> in the output) — a short program being drawn often is the prior working, not a bug:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(-&gt; Nat Nat)' --samples 5 --seed 5</span>
+<span class="dim">#000</span> <span class="dim">[11 nodes]</span>  (lam (x0) (add (add (suc x0) 0) x0))
+           1 3 5 7 9 11 13 15
+<span class="dim">#001</span> <span class="dim">[2 nodes]</span>  (lam (x0) x0)
+           0 1 2 3 4 5 6 7
+<span class="dim">#002</span> <span class="dim">[6 nodes]</span>  (lam (x0) (mul x0 x0))
+           0 1 4 9 16 25 36 49
+<span class="dim">#003</span> <span class="dim">[2 nodes] (dup)</span>  (lam (x0) x0)
+<span class="dim">#004</span> <span class="dim">[2 nodes] (dup)</span>  (lam (x0) x0)</div>
+
+  <h3>Sampling types — and inventing them</h3>
+  <p>Point the sampler at <code>U0</code> and the productions shift to the universe menu (Chapter 11's table)… plus one production the enumerator doesn't have: <strong>fresh data declarations</strong>. <span class="kern">generate.py · sample_desc()</span>. The sampler assembles a never-before-seen datatype — one to three constructors, fields drawn from in-scope base types, recursive fields sprinkled in — and, because declarations are terms priced by the same ruler (Chapter 10), the invention pays for every node of itself. Generativity (Chapter 5) makes each invention a genuinely new type; <code>--inhabit K</code> then turns around and samples K values of each:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal 'U0' --samples 3 --inhabit 2 --seed 11 --use 'Nat,Bool'</span>
+<span class="dim">#000</span> <span class="dim">[12 nodes]</span>  (-&gt; (data T1 (c0 (a0 Nat) (a1 Nat)) (c1 (a0 Nat) (r1 rec))) Nat)
+      inhabitant: (lam (x0) 1)
+      inhabitant: (lam (x0) 0)
+<span class="dim">#001</span> <span class="dim">[11 nodes]</span>  (data T2 (c0) (c1 (r0 rec) (a1 Bool)) (c2 (a0 Nat) (a1 Bool)))
+      inhabitant: (c2 0 true)
+      inhabitant: (c1 (c1 c0 true) false)
+<span class="dim">#002</span> <span class="dim">[5 nodes]</span>  (data T3 (c0 (a0 Bool)) (c1))
+      inhabitant: c1
+      inhabitant: (c0 false)</div>
+  <p>Read #000 slowly, because it's the thesis of the language in one line: the sampler invented a recursive datatype, then a <em>function type out of it</em>, and then two functions of that type — types, programs, and data drawn from one distribution. This is what "the prior extends to types" means, and no stage of it was a special case.</p>
+
+  <div class="aside"><span class="smallcaps">An asymmetry to know about</span><br>
+  Fresh declarations are a <em>sampling-only</em> production: the enumerator at a universe goal emits base types, Pis, spines, and eliminations, but never invents a <code>data</code> form — <code>_enum_at</code> simply has no <code>mu</code> case. (Enumerating declaration-space in DL order is a coherent upgrade; the charging side, <code>count_nodes</code> on declarations, already exists.) Remember this for Chapter 14: it bounds what "enumerate everything" covers.</div>
+
+  <div class="frame quiz" data-answer="2">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">A sampling run at <code>Nat</code> returns <code>0</code> five times, <code>1</code> twice, and <code>5</code> once. Is the engine broken?</p>
+    <div class="opts">
+      <button class="opt">Yes — samples should be distinct, like enumeration</button>
+      <button class="opt">Yes — the distribution over Nat should be uniform on a range</button>
+      <button class="opt">No — a geometric prior on description length <em>means</em> mass concentrates on the cheapest terms, and unary numerals make magnitude expensive</button>
+    </div>
+    <div class="expl">Working as designed: <code>0</code> costs 1 node, <code>5</code> costs 6, and the prior is geometric in cost, so the head of the distribution is heavy. If a dataset needs flatter coverage, the knobs are <code>--min-budget</code>/<code>--tau</code> (shift the budget distribution) or a cheaper numeral representation (Chapter 10's representation argument, as a design decision you make deliberately).</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 13.1</span>Shape the prior</summary>
+    <p>Run <code>--goal 'Nat' --samples 12 --seed 3 --use ''</code> three times, varying <code>--min-budget 1</code>, <code>8</code>, and <code>16</code>. Watch the sample sizes shift while nothing else changes: the budget distribution is a dial, not a fate.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch14">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 14</p>
+  <h2 class="chapter-title">Enumerating everything</h2>
+  <p class="chapter-lede">"List every well-typed program, simplest first" sounds like it needs a new mode. It needs a goal — because in a dependent language, "any program, whatever its type" is itself a type.</p>
+
+  <p>Everything so far enumerated inhabitants of a <em>fixed</em> goal. The natural next want — this book's reason for existing, if you build training data — is the unconstrained version: every well-typed program, of every type, in one simplicity-ordered stream, each labeled with its type.</p>
+  <p>Try to say that in a simply-typed language and you're stuck: "a value of some type" isn't a type there. In Warp it is. What's being asked for is a <em>pair</em>: a type <code>A</code>, and a value whose type is <code>A</code> — the second component's type <em>depending on</em> the first component's value. That's Chapter 8's dependent pair, with its first coordinate ranging over <code>U0</code>. The prelude's <code>Sig</code> can't host it (its parameters live in <code>U0</code>, and <code>U0 : U1</code> — predicativity, Chapter 4, doing its job), but Chapter 5 gave us declarations anywhere, and a two-field declaration with a universe field lands in <code>U1</code> without complaint:</p>
+  <pre><code>(data W (mk (A U0) (a A)))     ; a small type, and a value of it</code></pre>
+  <div class="term"><span class="cmd">$ python3 generate.py --goal '(data W (mk (A U0) (a A)))' --enumerate 100 --max-size 12</span>
+<span class="dim">#000</span> <span class="dl">[DL 3]</span>  (mk <span style="color:var(--term-accent)">Nat</span> 0)
+<span class="dim">#001</span> <span class="dl">[DL 3]</span>  (mk <span style="color:var(--term-accent)">Bool</span> true)
+<span class="dim">#002</span> <span class="dl">[DL 3]</span>  (mk <span style="color:var(--term-accent)">Bool</span> false)
+<span class="dim">#006</span> <span class="dl">[DL 6]</span>  (mk <span style="color:var(--term-accent)">(-&gt; Nat Nat)</span> (lam (x0) x0))
+<span class="dim">#019</span> <span class="dl">[DL 7]</span>  (mk <span style="color:var(--term-accent)">(-&gt; Nat Nat)</span> (add 0))
+<span class="dim">#022</span> <span class="dl">[DL 7]</span>  (mk <span style="color:var(--term-accent)">(-&gt; Nat (-&gt; Nat Nat))</span> add)
+<span class="dim">…</span></div>
+  <p>Why does this work with no new machinery? Chapter 11's constructor production enumerates fields <strong>left to right, dependently</strong>: the first field's goal is <code>U0</code> — the universe menu, so types come out — and the second field's goal is <em>whatever type the first field just produced</em>. The type flows from the first coordinate into the second coordinate's search, inside one enumeration. "Unconstrained" was never the right word; the type isn't dropped, it's <em>bound</em> — moved from the query into the data. The loom on this book's cover is this goal running.</p>
+
+  <div class="frame" id="browser">
+    <span class="frame-label">Interactive · the program space, first 100 rows</span>
+    <p style="margin-top:0">The first 100 (type, program) pairs, exactly as enumerated. Filter by type; watch each type's own enumeration threading through the joint DL order:</p>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.7rem;">
+      <select id="br-type" aria-label="filter by type"></select>
+      <input type="text" id="br-search" placeholder="search terms…" aria-label="search programs" style="flex:1; min-width:160px; font-family:var(--mono); font-size:0.78rem;">
+    </div>
+    <div style="max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 6px;">
+      <table id="br-table" style="margin:0; font-family: var(--mono); font-size: 0.72rem;">
+        <thead><tr><th style="width:3.2em">#</th><th style="width:3em">DL</th><th>Type</th><th>Program</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="mut" style="font-size:0.8rem; margin-bottom:0"><span id="br-count"></span> · 22 distinct types appear in the first 100 rows</p>
+  </div>
+
+  <h3>Reading the fine print</h3>
+  <p><strong>The DL is joint.</strong> <code>(mk Nat 0)</code> costs 3: the pair node, the type, the value. Ordering is by simplicity of the <em>(type, program) pair</em> — arguably the right MDL reading, since a program's description isn't complete without its type, but know that it's not "simplest term, annotation free": a cheap term of an expensive type sorts late.</p>
+  <p><strong>It ranges over <code>U0</code>.</strong> Programs whose types live higher (type operators, the polymorphic identity) aren't in this stream. Nothing deep — a second field at <code>U1</code>, or a nested pair one level up, extends it.</p>
+  <p><strong>No invented types.</strong> Chapter 13's asymmetry bites here: enumeration's universe menu never mints fresh declarations, so the <code>A</code> coordinate ranges over what's in scope — the <code>--use</code> vocabulary and its Pi-closure. The sampling version of this same goal <em>does</em> invent (that's Chapter 13's <code>--inhabit</code> output, repackaged); the exhaustive version inherits the enumerator's conservatism.</p>
+
+  <h3>The other "everything"s</h3>
+  <p>Two more enumerations deserve the name, each a different answer to <em>what counts as one datum?</em></p>
+  <p><strong>Behaviors, not spellings: <code>--dedup</code>.</strong> Chapter 2's checkpoint found the identity function wearing an <code>elim</code> costume. For observable goals (Nats in, data out), <code>--dedup</code> keys enumeration on the <em>observed input/output table</em>, discarding every later spelling of an already-seen behavior — enumerate the functions themselves, not their syntax. Boolean-valued tables render as <code>#</code>/<code>.</code> grids, which for two-argument predicates are literally pictures — the weave the loom was making all along:</p>
+  <div class="swatchrow" id="weave-gallery"></div>
+  <p class="mut" style="font-size:0.85rem">The first six behaviors of <code>(-&gt; Nat Nat Bool)</code> under <code>--dedup</code> (8×8 window, row = first argument): the two constants, then <code>x0 = 0</code>?, <code>x0 &gt; 0</code>?, <code>x1 = 0</code>?, <code>x1 &gt; 0</code>? — each grid the actual tabulated output of the first program found with that behavior.</p>
+  <p><strong>Free algebras: <code>--postulate</code>.</strong> An axiom is a constant with a type and no computation rule. Postulating a signature — <code>'F=U0'</code>, <code>'fadd=(-&gt; F F F)'</code>, <code>'e=F'</code> — turns the generator into an enumerator of <em>uninterpreted syntax trees</em> over that signature (Chapter 10's sharing example was one). Term-algebra datasets, rewriting corpora, "here is an expression, simplify it" pairs: all downstream of three flags. The warning label: a postulated <em>equality</em> is an <code>Id</code> with no <code>refl</code> behind it, so proofs that use it no longer compute to canonical forms — fine for syntax datasets, poisonous for anything that must run. Axioms are a per-dataset knob, deliberately not a kernel feature.</p>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">In the browser above, filter to <code>Nat</code>. The stream within that type is exactly Chapter 2's <code>Nat</code> enumeration (0, 1, 2, …, then <code>add</code>/<code>mul</code> spellings). Why does the <em>joint</em> enumeration interleave other types between them instead of finishing <code>Nat</code> first?</p>
+    <div class="opts">
+      <button class="opt">Round-robin scheduling across types, for fairness</button>
+      <button class="opt">No scheduling at all — order is joint DL, and <code>(mk Bool true)</code> (3) simply precedes <code>(mk Nat 1)</code> (4)</button>
+      <button class="opt">Types are enumerated lazily as the type coordinate's search yields them</button>
+    </div>
+    <div class="expl">It's just the ruler. <code>(mk Nat 1)</code> costs 1+1+2 = 4 while <code>(mk Bool true)</code> costs 3, so Bool's cheap values cut in line. One measure ordering one stream — no fairness policy, no scheduler, nothing to tune — is the practical benefit of making "everything" a type rather than a mode.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 14.1</span>Everything, richer</summary>
+    <p>Re-run the everything-goal with a bigger vocabulary and watch the space change shape: <code>--use 'add,mul,Nat,Bool,List,Fin'</code>. Indexed types now appear as the <code>A</code> coordinate (e.g. <code>(Fin 1)</code>, <code>(List Bool)</code>) with their least inhabitants in tow.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 14.2</span>Programs with specs</summary>
+    <p>The everything-pair generalizes: a <em>three</em>-field declaration <code>(data W3 (mk (A U0) (B (-&gt; A U0)) …))</code> could carry a type, a predicate, and a witness. Write the goal for "a number, a predicate on numbers, and a proof the number satisfies it" using prelude <code>Sig</code> twice instead, and enumerate a few. (One spelling: <code>(Sig Nat (lam (n) (Id Nat n n)))</code> is degenerate but legal; better: <code>(Sig (-&gt; Nat Bool) (lam (p) (Sig Nat (lam (n) (Id Bool (p n) true)))))</code> — "a predicate, and a number it accepts".)</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch15">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 15</p>
+  <h2 class="chapter-title">Recipes for datasets</h2>
+  <p class="chapter-lede">The engine assembled, cookbook-style: seven patterns for ordering up synthetic data, each a goal plus a handful of flags.</p>
+
+  <p><strong>1 · Function corpora with ground-truth behavior.</strong> Goal an arrow into observable data; the tool tabulates every emission on small inputs — program and behavior arrive together, already paired for training:</p>
+  <pre><code>python3 generate.py --goal '(-&gt; Nat Nat)' --samples 500 --seed 1 --use 'add,mul,Nat'</code></pre>
+  <p>Knobs that matter: <code>--use</code> is the vocabulary (Exercise 11.1 — the library is part of the prior); <code>--min-budget</code>/<code>--tau</code> shape size; <code>--window</code> widens the behavior table.</p>
+  <p><strong>2 · Behavioral coverage, not syntactic coverage.</strong> When diversity means "different functions", not "different spellings": <code>--enumerate --dedup</code>. Each emission is the <em>cheapest program yet found</em> for a new behavior — a canonical-implementation dataset by construction (and, read the other way, a natural "many programs, same behavior" equivalence corpus if you diff against the non-deduped stream).</p>
+  <p><strong>3 · Domain types without writing a compiler.</strong> Inline <code>data</code> forms give every dataset its own vocabulary of shapes — enums, records, trees — declared in the goal string, priced by the prior, generative so each is fresh. Remember the two rules of goal-local types: <code>let</code>-bind a declaration used twice (Chapter 5), and don't expect generated eliminations <em>into</em> a goal-local type (Chapter 11's fine print).</p>
+  <p><strong>4 · Theorem/proof pairs, difficulty-graded.</strong> Enumerate at a proposition; the DL of the least proof is a difficulty score the engine computes for you. Chapter 12's asymmetry is the design tool: <code>add 0 k = k</code> costs 2, <code>add k 0 = k</code> costs 17 — same surface shape, an order of magnitude apart in search depth. Families of goals (vary the equation, vary the direction) yield curricula; goals that time out at budget B are hard negatives <em>at that budget</em>, honestly labeled semidecidable.</p>
+  <p><strong>5 · Witness-finding (search) data.</strong> <code>Sig</code> goals are constraint problems with certified solutions: <code>(Sig Nat (lam (n) (Id Nat (mul n n) 9)))</code> enumerates to <code>(pair 3 refl)</code> — puzzle in the goal, answer plus proof in the output. Compose <code>Sig</code>s for multi-part records (Exercise 14.2).</p>
+  <p><strong>6 · Uninterpreted syntax at scale.</strong> Postulate a signature, sample the free algebra (Chapter 14). Because postulated constants never compute, every sample is pure structure — ideal for expression corpora, and <code>let</code>-sharing emerges naturally in samples (Chapter 10's 32-node specimen). Keep postulated equalities away from anything that must evaluate.</p>
+  <p><strong>7 · Types-then-terms, hierarchically.</strong> The two-stage draw — <code>--goal U0 --samples N --inhabit K</code> — is a topic model: each sampled type is a "topic", its inhabitants the documents (Chapter 13). The exhaustive counterpart is Chapter 14's everything-pair when you need coverage guarantees instead of diversity. Between them: sample types, then <em>enumerate</em> each one's inhabitants by re-invoking with the sampled declaration pasted into <code>--goal</code>.</p>
+
+  <div class="aside"><span class="smallcaps">What the labels are worth</span><br>
+  Every pattern above inherits the kernel's guarantees: emissions typecheck (re-verified at the root — <span class="kern">generate.py · enumerate_goal()</span>), terminate (Chapter 6), and mean what their types say (Chapter 4's predicativity keeping empty types empty). That's the quiet economic argument for the whole design: the marginal cost of a <em>certified</em> label is zero, because certification is what the generator does to exist.</div>
+
+  <p>And that is the book's arc in reverse: recipes stand on the generator (Part IV), the generator on the ruler (Part III), the ruler on a language where types, data, proofs, and declarations are all terms of one small calculus (Part II), which exists because someone asked a plain question (Part I): <em>if a type is a description of data, how much data can one description language order up?</em> The appendices that follow are the reference card; the loom is yours now.</p>
+</section>
+
+<section class="chapter" id="appA">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Appendix A</p>
+  <h2 class="chapter-title">Syntax reference</h2>
+  <h3>Core terms (kernel.py)</h3>
+  <pre><code>e ::= x                          variable
+    | U l                        universe, l = 0, 1, …    (U l : U (l+1))
+    | (pi (x A) B)               dependent function type
+    | (lam (x) e)                unannotated; checked against a Pi
+    | (e1 e2)                    application
+    | (let (x e1) e2)            transparent definition; e1 inferred,
+                                 x bound to e1's VALUE
+    | (mu D)                     a datatype — a first-class term
+    | (con c e …)                constructor application
+    | (elim l e P cases)         the generic eliminator;
+                                 l = motive's target universe
+
+D     ::= name [x : A, …] { c fields -&gt; i … ; … }
+field ::= (x : A)                ordinary field (A any type term)
+        | (x : rec i …)          recursive field at the given indices</code></pre>
+  <p>Field types may depend on earlier fields; result indices are arbitrary terms over the fields. There is no separate type grammar — types are terms.</p>
+  <h3>Goal language (generate.py --goal)</h3>
+  <pre><code>goal ::= x                       prelude or bound name (Nat, add, …)
+       | U0 | U1                 universes
+       | 3                       integer literals elaborate to Nat
+       | true | false | tt
+       | zero | refl | nil       constructor sugar
+       | (suc e)
+       | (-&gt; A B … R)            right-nested non-dependent arrows
+       | (pi (x A) B)            dependent function type
+       | (lam (x y …) e)         curried lambda
+       | (let (x e1) e2)         transparent definition
+       | (con c e …)             constructor of any type in scope
+       | (f a b …)               application
+       | (data Name [((i T) …)] (c field … [-&gt; idx …]) …)
+
+field ::= (x T)                  ordinary field
+        | (x rec idx …)          recursive field at the given indices</code></pre>
+  <p>In a <code>data</code> form the optional first group is the index telescope; terms after <code>-&gt;</code> in a constructor are its result indices. Declarations are generative — bind with <code>let</code> to reuse one (Chapter 5).</p>
+</section>
+
+<section class="chapter" id="appB">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Appendix B</p>
+  <h2 class="chapter-title">The typing rules, in prose</h2>
+  <p>Stated informally but completely; the code is the formal version. <strong>Inferable</strong>: variables (from context), <code>U l : U (l+1)</code>, Pi (both parts must be types; result universe is the max of theirs — predicative, no cumulativity), application (infer the function to a Pi, check the argument against the domain, substitute into the codomain), <code>let</code> (infer the bound term, bind its value, continue), <code>mu</code> (see below), <code>elim</code> (see below). <strong>Checkable only</strong>: <code>lam</code> against a Pi (bind, check body against instantiated codomain) and <code>con</code> against a fully applied datatype. Any inferable term checks by inferring and comparing with conversion — untyped NbE value comparison with eta for functions; datatypes compare by declaration identity plus closed-over values (generative).</p>
+  <p><strong>Declarations.</strong> <code>(mu D) : A₁ → … → Aₖ → U l</code> where <code>A₁…Aₖ</code> is the index telescope and <code>l</code> the maximum universe of index and field types. Each constructor's fields are a telescope (later types may use earlier fields); <code>rec</code> fields carry index terms; result indices are terms over the fields.</p>
+  <p><strong>Constructors.</strong> To check <code>(con c e…)</code> against <code>D i₁ … iₖ</code>: find <code>c</code> in <code>D</code>, check fields left to right against their (dependently instantiated) types — <code>rec</code> fields against <code>D</code> at their declared indices — then evaluate the declared result indices and require each <em>definitionally equal</em> to the goal's. This one rule is why <code>refl</code> proves computations (Chapter 9) and why <code>Fin 3</code> has three elements (Chapter 8).</p>
+  <p><strong>Eliminations.</strong> For <code>(elim l s P cases)</code>: infer <code>s</code> to a fully applied datatype <code>D ī</code>. The motive <code>P</code> must check against <code>(pi (indices…) (pi (x (D indices…)) (U l)))</code> — a function from the indices and the scrutinee to a type in <code>U l</code>. Each constructor needs one case, checked against: fields, each <code>rec</code> field followed by an induction hypothesis (the motive at that field), concluding in the motive at the constructor's result indices and the rebuilt constructor. The whole <code>elim</code> has type <code>P ī s</code>. Computation: on <code>(con c args…)</code>, apply <code>c</code>'s case to the fields, interleaving recursive eliminations after each <code>rec</code> field; on an unknown, freeze as neutral.</p>
+  <p><strong>Guarantees by construction</strong>: strict positivity (no type expression can sit at a recursive position — <code>rec</code> is a marker, not a type), termination (recursion only via <code>elim</code>, always structurally smaller), consistency discipline (predicative universes; an inhabitant of <code>Empty</code> or a false <code>Id</code> would need a constructor that doesn't exist).</p>
+</section>
+
+<section class="chapter" id="appC">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Appendix C</p>
+  <h2 class="chapter-title">CLI reference</h2>
+  <div class="tablewrap"><table>
+    <tr><th>Flag</th><th>Meaning</th></tr>
+    <tr><td><code>--goal EXPR</code></td><td>the type to inhabit (required); any type, including <code>U0</code></td></tr>
+    <tr><td><code>--enumerate N</code></td><td>first N inhabitants in description-length order (exhaustive)</td></tr>
+    <tr><td><code>--samples N</code></td><td>N random inhabitants under the DL prior (rejection on ill-typedness/fuel)</td></tr>
+    <tr><td><code>--inhabit K</code></td><td>with a universe goal: also sample K inhabitants of each sampled type</td></tr>
+    <tr><td><code>--use NAMES</code></td><td>comma-separated prelude names exposed to the generator (default <code>add,mul,Nat,Bool</code>; <code>''</code> for nothing)</td></tr>
+    <tr><td><code>--postulate NAME=TYPE</code></td><td>add an axiom (repeatable); auto-exposed; computes nothing</td></tr>
+    <tr><td><code>--max-size N</code></td><td>DL budget for enumeration (default 11)</td></tr>
+    <tr><td><code>--min-budget / --max-budget / --tau</code></td><td>sampling budget distribution (offset / cap / decay scale)</td></tr>
+    <tr><td><code>--window N</code></td><td>tabulation width for observable goals (default 8)</td></tr>
+    <tr><td><code>--dedup</code></td><td>deduplicate enumeration by observed input/output grid</td></tr>
+    <tr><td><code>--seed N</code></td><td>RNG seed for sampling</td></tr>
+  </table></div>
+</section>
+
+<section class="chapter" id="appD">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Appendix D</p>
+  <h2 class="chapter-title">Prelude catalogue</h2>
+  <p>Everything below is a library definition in <code>prelude.py</code> — none of it is kernel. Names in the left column are what <code>--use</code> accepts.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Name</th><th>What it is</th></tr>
+    <tr><td><code>Unit</code></td><td>one constructor <code>tt</code>, no fields</td></tr>
+    <tr><td><code>Empty</code></td><td>no constructors; <code>exfalso : (pi (A U0) (-&gt; Empty A))</code> is a zero-case <code>elim</code></td></tr>
+    <tr><td><code>Bool</code></td><td><code>true</code>, <code>false</code>; <code>not</code> defined by <code>elim</code></td></tr>
+    <tr><td><code>Nat</code></td><td><code>zero</code>, <code>suc (n rec)</code>; <code>add</code>, <code>mul</code> by <code>elim</code> on the first argument</td></tr>
+    <tr><td><code>Sig</code></td><td><code>Sig : (pi (A U0) (-&gt; (-&gt; A U0) U0))</code>; one constructor <code>pair (a A) (b (B a))</code> — the dependent pair; <code>fst</code> projects</td></tr>
+    <tr><td><code>Id</code></td><td><code>Id : (pi (A U0) (A -&gt; A -&gt; U0))</code>; indexed by the right endpoint; single constructor <code>refl -&gt; a</code>; <code>elim</code> at <code>Id</code> is J; <code>sym</code>, <code>trans</code>, <code>cong</code> provided (and rediscoverable — Chapters 9, 12)</td></tr>
+    <tr><td><code>List</code></td><td><code>nil</code>, <code>cons (x A) (xs rec)</code></td></tr>
+    <tr><td><code>Vec</code></td><td>length-indexed lists; <code>append</code> provided, with the index arithmetic in its type</td></tr>
+    <tr><td><code>Fin</code></td><td>numbers below the index: <code>fz (k Nat) -&gt; (suc k)</code>, <code>fs (k Nat) (i rec k) -&gt; (suc k)</code></td></tr>
+  </table></div>
+</section>
+
+<section class="chapter" id="appE">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Appendix E</p>
+  <h2 class="chapter-title">Kernel map</h2>
+  <p>Where each concept in this book lives, for reading along. Line numbers drift; names don't.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Concept</th><th>Chapter</th><th>Code</th></tr>
+    <tr><td>Evaluation (NbE), application, the eliminator's computation</td><td>6, 7</td><td><code>kernel.py · eval_, vapp, velim</code></td></tr>
+    <tr><td>Conversion (untyped value comparison, eta, generativity)</td><td>5, 7</td><td><code>kernel.py · conv</code></td></tr>
+    <tr><td>Readback of values to syntax</td><td>7</td><td><code>kernel.py · quote, quote_desc</code></td></tr>
+    <tr><td>Bidirectional judgments; <code>con</code>'s index check</td><td>7, 8</td><td><code>kernel.py · infer, check</code></td></tr>
+    <tr><td>Declaration checking; elim typing; case types</td><td>5, 6</td><td><code>kernel.py · check_desc, infer_elim, case_type</code></td></tr>
+    <tr><td>The ruler</td><td>10</td><td><code>kernel.py · count_nodes</code></td></tr>
+    <tr><td>Enumeration core; productions per head</td><td>11</td><td><code>generate.py · _enum_at, enum_cons, enum_spines</code></td></tr>
+    <tr><td>Spine pruning; memoization</td><td>11</td><td><code>generate.py · head_compatible, enum_at, Scope.sig</code></td></tr>
+    <tr><td>Motive synthesis by goal abstraction</td><td>12</td><td><code>generate.py · abstraction_motives, enum_elims, try_motive</code></td></tr>
+    <tr><td>Sharing discipline for <code>let</code></td><td>10</td><td><code>generate.py · enum_lets, enum_neutrals, count_uses</code></td></tr>
+    <tr><td>Sampler; fresh datatype invention</td><td>13</td><td><code>generate.py · sample_at, sample_kind, sample_desc</code></td></tr>
+    <tr><td>Goal parsing; observation grids; dedup</td><td>2, 14</td><td><code>generate.py · parse_goal, observe, main</code></td></tr>
+  </table></div>
+</section>
+
+<section class="chapter" id="appF">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Appendix F</p>
+  <h2 class="chapter-title">Glossary</h2>
+  <div class="tablewrap"><table>
+    <tr><td><strong>bidirectional checking</strong></td><td>splitting typing into <em>infer</em> (term → type) and <em>check</em> (term × type → yes/no) so lambdas and constructors need no annotations. Ch. 7</td></tr>
+    <tr><td><strong>conversion / definitional equality</strong></td><td>the "same type?" relation the checker decides silently, by evaluating both sides. Ch. 7</td></tr>
+    <tr><td><strong>dependent pair (Sig)</strong></td><td>a value plus a value whose type depends on the first; the type-theoretic "there exists". Ch. 8, 14</td></tr>
+    <tr><td><strong>description length (DL)</strong></td><td>node count of a term; the measure behind both enumeration order and the sampling prior. Ch. 10</td></tr>
+    <tr><td><strong>eliminator (elim)</strong></td><td>the one construct consuming data: case analysis + structural recursion + induction, directed by a motive. Ch. 6</td></tr>
+    <tr><td><strong>generativity</strong></td><td>a datatype's identity is its declaration, not its text; two identical spellings are distinct types. Ch. 5</td></tr>
+    <tr><td><strong>goal</strong></td><td>the type whose inhabitants are being generated; also the checking mode's input. Ch. 2, 7</td></tr>
+    <tr><td><strong>index / indexed family</strong></td><td>value parameters of a datatype that constructors target selectively (<code>Vec</code>'s length, <code>Id</code>'s endpoint). Ch. 8</td></tr>
+    <tr><td><strong>J</strong></td><td>the induction principle of equality: to prove a thing about <code>a = b</code>, prove it for <code>a = a</code> by <code>refl</code>. In Warp, just <code>elim</code> at <code>Id</code>. Ch. 9</td></tr>
+    <tr><td><strong>motive</strong></td><td>the function giving an elimination's result type per scrutinee (and indices); constant for simple folds, essential under dependency. Ch. 6, 12</td></tr>
+    <tr><td><strong>neutral</strong></td><td>a stuck value headed by an unknown, accumulating applications/eliminations; how NbE handles open terms. Ch. 7</td></tr>
+    <tr><td><strong>NbE</strong></td><td>normalization by evaluation: evaluate to values, compare, read back — the checker's engine. Ch. 7</td></tr>
+    <tr><td><strong>predicativity</strong></td><td>the universe ladder discipline (<code>U l : U (l+1)</code>, no self-containment) that keeps empty types empty. Ch. 4</td></tr>
+    <tr><td><strong>propositional equality (Id)</strong></td><td>equality as an indexed datatype: a type of proofs, produced by <code>refl</code>, consumed by J. Ch. 9</td></tr>
+    <tr><td><strong>strict positivity</strong></td><td>the ban on recursion under an arrow in declarations; enforced here by grammar (<code>rec</code> is a marker). Ch. 5</td></tr>
+    <tr><td><strong>telescope</strong></td><td>a sequence of typed binders where later types may use earlier names — fields, indices, and Pi chains all are. Ch. 8</td></tr>
+  </table></div>
+</section>
+
+<footer class="book-end">
+  <p>THE WARP BOOK · written for the Warp repository (kernel.py · prelude.py · generate.py · tests.py)</p>
+  <p>Every terminal block is genuine output of <code>generate.py</code>. Companion to LANGUAGE.md and README.md.</p>
+</footer>
+
+</div><!-- .col -->
+</main>
+</div><!-- .shell -->
+
+<script>
+(function () {
+'use strict';
+
+/* ---------- quiz wiring ---------- */
+document.querySelectorAll('.quiz').forEach(function (quiz) {
+  var answer = parseInt(quiz.getAttribute('data-answer'), 10);
+  var opts = quiz.querySelectorAll('.opt');
+  opts.forEach(function (btn, i) {
+    btn.addEventListener('click', function () {
+      if (quiz.classList.contains('answered')) return;
+      quiz.classList.add('answered');
+      if (i === answer) { btn.classList.add('right'); }
+      else { btn.classList.add('wrong'); opts[answer].classList.add('right'); }
+      opts.forEach(function (b) { b.disabled = true; });
+    });
+  });
+});
+
+/* ---------- data: the first 100 (type, program) pairs, real output ---------- */
+var BIGSIGMA = [{"dl": 3, "type": "Nat", "term": "0"}, {"dl": 3, "type": "Bool", "term": "true"}, {"dl": 3, "type": "Bool", "term": "false"}, {"dl": 4, "type": "Nat", "term": "1"}, {"dl": 5, "type": "Nat", "term": "2"}, {"dl": 6, "type": "Nat", "term": "3"}, {"dl": 6, "type": "(-> Nat Nat)", "term": "(lam (x0) x0)"}, {"dl": 6, "type": "(-> Nat Nat)", "term": "(lam (x0) 0)"}, {"dl": 6, "type": "(-> Nat Bool)", "term": "(lam (x0) true)"}, {"dl": 6, "type": "(-> Nat Bool)", "term": "(lam (x0) false)"}, {"dl": 6, "type": "(-> Bool Nat)", "term": "(lam (x0) 0)"}, {"dl": 6, "type": "(-> Bool Bool)", "term": "(lam (x0) x0)"}, {"dl": 6, "type": "(-> Bool Bool)", "term": "(lam (x0) true)"}, {"dl": 6, "type": "(-> Bool Bool)", "term": "(lam (x0) false)"}, {"dl": 7, "type": "Nat", "term": "4"}, {"dl": 7, "type": "Nat", "term": "(add 0 0)"}, {"dl": 7, "type": "Nat", "term": "(mul 0 0)"}, {"dl": 7, "type": "(-> Nat Nat)", "term": "(lam (x0) (suc x0))"}, {"dl": 7, "type": "(-> Nat Nat)", "term": "(lam (x0) 1)"}, {"dl": 7, "type": "(-> Nat Nat)", "term": "(add 0)"}, {"dl": 7, "type": "(-> Nat Nat)", "term": "(mul 0)"}, {"dl": 7, "type": "(-> Bool Nat)", "term": "(lam (x0) 1)"}, {"dl": 7, "type": "(-> Nat (-> Nat Nat))", "term": "add"}, {"dl": 7, "type": "(-> Nat (-> Nat Nat))", "term": "mul"}, {"dl": 8, "type": "Nat", "term": "5"}, {"dl": 8, "type": "Nat", "term": "(suc (add 0 0))"}, {"dl": 8, "type": "Nat", "term": "(suc (mul 0 0))"}, {"dl": 8, "type": "Nat", "term": "(add 0 1)"}, {"dl": 8, "type": "Nat", "term": "(add 1 0)"}, {"dl": 8, "type": "Nat", "term": "(mul 0 1)"}, {"dl": 8, "type": "Nat", "term": "(mul 1 0)"}, {"dl": 8, "type": "(-> Nat Nat)", "term": "(lam (x0) (suc (suc x0)))"}, {"dl": 8, "type": "(-> Nat Nat)", "term": "(lam (x0) 2)"}, {"dl": 8, "type": "(-> Nat Nat)", "term": "(add 1)"}, {"dl": 8, "type": "(-> Nat Nat)", "term": "(mul 1)"}, {"dl": 8, "type": "(-> Bool Nat)", "term": "(lam (x0) 2)"}, {"dl": 8, "type": "(-> (-> Nat Nat) Nat)", "term": "(lam (x0) 0)"}, {"dl": 8, "type": "(-> (-> Nat Nat) Bool)", "term": "(lam (x0) true)"}, {"dl": 8, "type": "(-> (-> Nat Nat) Bool)", "term": "(lam (x0) false)"}, {"dl": 8, "type": "(-> (-> Nat Bool) Nat)", "term": "(lam (x0) 0)"}, {"dl": 8, "type": "(-> (-> Nat Bool) Bool)", "term": "(lam (x0) true)"}, {"dl": 8, "type": "(-> (-> Nat Bool) Bool)", "term": "(lam (x0) false)"}, {"dl": 8, "type": "(-> (-> Bool Nat) Nat)", "term": "(lam (x0) 0)"}, {"dl": 8, "type": "(-> (-> Bool Nat) Bool)", "term": "(lam (x0) true)"}, {"dl": 8, "type": "(-> (-> Bool Nat) Bool)", "term": "(lam (x0) false)"}, {"dl": 8, "type": "(-> (-> Bool Bool) Nat)", "term": "(lam (x0) 0)"}, {"dl": 8, "type": "(-> (-> Bool Bool) Bool)", "term": "(lam (x0) true)"}, {"dl": 8, "type": "(-> (-> Bool Bool) Bool)", "term": "(lam (x0) false)"}, {"dl": 9, "type": "Nat", "term": "6"}, {"dl": 9, "type": "Nat", "term": "(suc (suc (add 0 0)))"}, {"dl": 9, "type": "Nat", "term": "(suc (suc (mul 0 0)))"}, {"dl": 9, "type": "Nat", "term": "(suc (add 0 1))"}, {"dl": 9, "type": "Nat", "term": "(suc (add 1 0))"}, {"dl": 9, "type": "Nat", "term": "(suc (mul 0 1))"}, {"dl": 9, "type": "Nat", "term": "(suc (mul 1 0))"}, {"dl": 9, "type": "Nat", "term": "(add 0 2)"}, {"dl": 9, "type": "Nat", "term": "(add 1 1)"}, {"dl": 9, "type": "Nat", "term": "(add 2 0)"}, {"dl": 9, "type": "Nat", "term": "(mul 0 2)"}, {"dl": 9, "type": "Nat", "term": "(mul 1 1)"}, {"dl": 9, "type": "Nat", "term": "(mul 2 0)"}, {"dl": 9, "type": "(-> Nat Nat)", "term": "(lam (x0) (suc (suc (suc x0))))"}, {"dl": 9, "type": "(-> Nat Nat)", "term": "(lam (x0) 3)"}, {"dl": 9, "type": "(-> Nat Nat)", "term": "(add 2)"}, {"dl": 9, "type": "(-> Nat Nat)", "term": "(mul 2)"}, {"dl": 9, "type": "(-> Bool Nat)", "term": "(lam (x0) 3)"}, {"dl": 9, "type": "(-> Nat (-> Nat Nat))", "term": "(lam (x0 x1) x0)"}, {"dl": 9, "type": "(-> Nat (-> Nat Nat))", "term": "(lam (x0 x1) x1)"}, {"dl": 9, "type": "(-> Nat (-> Nat Nat))", "term": "(lam (x0 x1) 0)"}, {"dl": 9, "type": "(-> Nat (-> Nat Bool))", "term": "(lam (x0 x1) true)"}, {"dl": 9, "type": "(-> Nat (-> Nat Bool))", "term": "(lam (x0 x1) false)"}, {"dl": 9, "type": "(-> Nat (-> Bool Nat))", "term": "(lam (x0 x1) x0)"}, {"dl": 9, "type": "(-> Nat (-> Bool Nat))", "term": "(lam (x0 x1) 0)"}, {"dl": 9, "type": "(-> Nat (-> Bool Bool))", "term": "(lam (x0 x1) x1)"}, {"dl": 9, "type": "(-> Nat (-> Bool Bool))", "term": "(lam (x0 x1) true)"}, {"dl": 9, "type": "(-> Nat (-> Bool Bool))", "term": "(lam (x0 x1) false)"}, {"dl": 9, "type": "(-> Bool (-> Nat Nat))", "term": "(lam (x0 x1) x1)"}, {"dl": 9, "type": "(-> Bool (-> Nat Nat))", "term": "(lam (x0 x1) 0)"}, {"dl": 9, "type": "(-> Bool (-> Nat Bool))", "term": "(lam (x0 x1) x0)"}, {"dl": 9, "type": "(-> Bool (-> Nat Bool))", "term": "(lam (x0 x1) true)"}, {"dl": 9, "type": "(-> Bool (-> Nat Bool))", "term": "(lam (x0 x1) false)"}, {"dl": 9, "type": "(-> Bool (-> Bool Nat))", "term": "(lam (x0 x1) 0)"}, {"dl": 9, "type": "(-> Bool (-> Bool Bool))", "term": "(lam (x0 x1) x0)"}, {"dl": 9, "type": "(-> Bool (-> Bool Bool))", "term": "(lam (x0 x1) x1)"}, {"dl": 9, "type": "(-> Bool (-> Bool Bool))", "term": "(lam (x0 x1) true)"}, {"dl": 9, "type": "(-> Bool (-> Bool Bool))", "term": "(lam (x0 x1) false)"}, {"dl": 9, "type": "(-> (-> Nat Nat) Nat)", "term": "(lam (x0) 1)"}, {"dl": 9, "type": "(-> (-> Nat Bool) Nat)", "term": "(lam (x0) 1)"}, {"dl": 9, "type": "(-> (-> Bool Nat) Nat)", "term": "(lam (x0) 1)"}, {"dl": 9, "type": "(-> (-> Bool Bool) Nat)", "term": "(lam (x0) 1)"}, {"dl": 10, "type": "Nat", "term": "7"}, {"dl": 10, "type": "Nat", "term": "(suc (suc (suc (add 0 0))))"}, {"dl": 10, "type": "Nat", "term": "(suc (suc (suc (mul 0 0))))"}, {"dl": 10, "type": "Nat", "term": "(suc (suc (add 0 1)))"}, {"dl": 10, "type": "Nat", "term": "(suc (suc (add 1 0)))"}, {"dl": 10, "type": "Nat", "term": "(suc (suc (mul 0 1)))"}, {"dl": 10, "type": "Nat", "term": "(suc (suc (mul 1 0)))"}, {"dl": 10, "type": "Nat", "term": "(suc (add 0 2))"}, {"dl": 10, "type": "Nat", "term": "(suc (add 1 1))"}, {"dl": 10, "type": "Nat", "term": "(suc (add 2 0))"}];
+
+/* ---------- hero loom ticker ---------- */
+var loomRows = document.getElementById('loom-rows');
+var loomTimer = null;
+var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function esc(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function loomLine(r, i) {
+  var idx = ('' + i).padStart(3, '0');
+  return '<div class="row"><span class="idx">#' + idx + '</span> ' +
+    '<span class="dl">[DL ' + r.dl + ']</span>  (mk <span class="ty">' +
+    esc(r.type) + '</span> ' + esc(r.term) + ')</div>';
+}
+function runLoom() {
+  if (loomTimer) clearInterval(loomTimer);
+  var N = 60, WIN = 10, i = 0;
+  if (reduced) {
+    loomRows.innerHTML = BIGSIGMA.slice(0, WIN).map(loomLine).join('');
+    return;
+  }
+  loomRows.innerHTML = '';
+  loomTimer = setInterval(function () {
+    if (i >= N || i >= BIGSIGMA.length) { clearInterval(loomTimer); return; }
+    var start = Math.max(0, i - WIN + 1);
+    var html = '';
+    for (var j = start; j <= i; j++) html += loomLine(BIGSIGMA[j], j);
+    loomRows.innerHTML = html;
+    i++;
+  }, 300);
+}
+document.getElementById('loom-replay').addEventListener('click', runLoom);
+runLoom();
+
+/* ---------- chapter 6: elim stepper ---------- */
+var FRAMES = [
+  { hi: '(add 2 3)',
+    txt: '(add 2 3)\n\nwhere  add = (lam (m n) (elim m (lam (_) Nat)\n' +
+         '                          (zero => n)\n' +
+         '                          (suc  => (lam (k ih) (suc ih)))))\n\n' +
+         'Both arguments applied; the eliminator meets m = 2 = (suc (suc zero)).' },
+  { hi: 'elim (suc 1)',
+    txt: '(elim (suc 1) P (zero => 3) (suc => (lam (k ih) (suc ih))))\n\n' +
+         'The scrutinee is a suc — select the suc case.\n' +
+         'It receives the field k = 1 AND the recursive result\n' +
+         'ih = (elim 1 P …), computed for free by the eliminator.' },
+  { hi: 'suc (elim 1 …)',
+    txt: '(suc (elim 1 P (zero => 3) (suc => …)))\n\n' +
+         'The case body (suc ih) placed one suc around the\n' +
+         'recursive elimination. Recursion happened without any\n' +
+         'function calling itself — the eliminator supplies it.' },
+  { hi: 'suc (suc (elim 0 …))',
+    txt: '(suc (suc (elim 0 P (zero => 3) (suc => …))))\n\n' +
+         'Same move again: 1 = (suc zero), the suc case fires,\n' +
+         'one more suc appears. The scrutinee is now zero —\n' +
+         'structurally smaller every step. This is why it must halt.' },
+  { hi: 'zero => 3',
+    txt: '(suc (suc 3))\n\n' +
+         'The zero case returns n = 3 outright.\n' +
+         'No recursion left; the tower of sucs is the answer taking shape.' },
+  { hi: '5',
+    txt: '5\n\n(suc (suc 3)) IS the numeral 5 — numerals are constructor\n' +
+         'trees (Chapter 5). Four elimination steps, each on a smaller\n' +
+         'tree: termination by construction, observed.' }
+];
+var stepI = 0;
+var stepView = document.getElementById('stepper-view');
+var stepCount = document.getElementById('step-count');
+function renderStep() {
+  var f = FRAMES[stepI];
+  stepView.innerHTML = '<span class="hot">' + esc(f.hi) + '</span>\n\n' + esc(f.txt);
+  stepCount.textContent = 'step ' + stepI + ' of ' + (FRAMES.length - 1);
+  document.getElementById('step-prev').disabled = stepI === 0;
+  document.getElementById('step-next').disabled = stepI === FRAMES.length - 1;
+}
+document.getElementById('step-prev').addEventListener('click', function () { if (stepI > 0) { stepI--; renderStep(); } });
+document.getElementById('step-next').addEventListener('click', function () { if (stepI < FRAMES.length - 1) { stepI++; renderStep(); } });
+renderStep();
+
+/* ---------- chapter 10: DL counter (a port of kernel.py count_nodes) ---------- */
+function tokenize(src) {
+  return src.replace(/\(/g, ' ( ').replace(/\)/g, ' ) ').trim().split(/\s+/);
+}
+function parseSexp(toks, pos) {
+  if (pos.i >= toks.length) throw new Error('unexpected end of input');
+  var t = toks[pos.i++];
+  if (t === '(') {
+    var xs = [];
+    while (pos.i < toks.length && toks[pos.i] !== ')') xs.push(parseSexp(toks, pos));
+    if (toks[pos.i] !== ')') throw new Error('missing )');
+    pos.i++;
+    return xs;
+  }
+  if (t === ')') throw new Error('unexpected )');
+  return t;
+}
+/* prelude constructor names printed bare in enumerator output:
+   count as constructor applications (1 + fields), not app spines */
+var PRELUDE_CONS = { pair: 1, cons: 1, fz: 1, fs: 1 };
+function dlCount(x) {
+  if (typeof x === 'string') {
+    if (/^-?\d+$/.test(x)) {
+      var n = parseInt(x, 10);
+      if (n < 0) throw new Error('negative numeral');
+      return n + 1;                    // n sucs + zero
+    }
+    return 1;                          // variable, universe, or constructor sugar
+  }
+  if (!x.length) throw new Error('empty form');
+  var h = x[0];
+  if (typeof h === 'string' && PRELUDE_CONS[h]) {
+    var sc = 1;
+    for (var ci = 1; ci < x.length; ci++) sc += dlCount(x[ci]);
+    return sc;
+  }
+  if (h === '->') {
+    var s = x.length - 2;              // (k args => k-1 pi nodes)
+    for (var i = 1; i < x.length; i++) s += dlCount(x[i]);
+    return s;
+  }
+  if (h === 'pi')  return 1 + dlCount(x[1][1]) + dlCount(x[2]);
+  if (h === 'lam') return x[1].length + dlCount(x[2]);
+  if (h === 'let') return 1 + dlCount(x[1][1]) + dlCount(x[2]);
+  if (h === 'suc') return 1 + dlCount(x[1]);
+  if (h === 'con') { var s2 = 1; for (var j = 2; j < x.length; j++) s2 += dlCount(x[j]); return s2; }
+  if (h === 'elim') {
+    var s3 = 1 + dlCount(x[1]) + dlCount(x[2]);
+    for (var k = 3; k < x.length; k++) {
+      var c = x[k];                    // (tag => body)
+      if (c.length >= 3 && c[1] === '=>') s3 += dlCount(c[2]);
+      else throw new Error('elim case must look like (tag => body)');
+    }
+    return s3;
+  }
+  if (h === 'data') {
+    var s4 = 1, rest = x.slice(2);
+    if (rest.length && Array.isArray(rest[0]) && rest[0].length && Array.isArray(rest[0][0])) {
+      rest[0].forEach(function (ix) { s4 += 1 + dlCount(ix[1]); });
+      rest = rest.slice(1);
+    }
+    rest.forEach(function (con) {
+      s4 += 1;
+      var arrow = false;
+      for (var f = 1; f < con.length; f++) {
+        var fld = con[f];
+        if (fld === '->') { arrow = true; continue; }
+        if (arrow) { s4 += dlCount(fld); continue; }              // result index
+        if (Array.isArray(fld) && fld[1] === 'rec') {              // (x rec idx…)
+          s4 += 1;
+          for (var g = 2; g < fld.length; g++) s4 += dlCount(fld[g]);
+        } else {
+          s4 += 1 + dlCount(fld[1]);                               // (x T)
+        }
+      }
+    });
+    return s4;
+  }
+  // application spine: one app node per argument
+  var s5 = dlCount(h) + (x.length - 1);
+  for (var a = 1; a < x.length; a++) s5 += dlCount(x[a]);
+  return s5;
+}
+function runDL() {
+  var src = document.getElementById('dl-input').value;
+  var out = document.getElementById('dl-out');
+  try {
+    var toks = tokenize(src);
+    var pos = { i: 0 };
+    var x = parseSexp(toks, pos);
+    if (pos.i !== toks.length) throw new Error('trailing input');
+    var n = dlCount(x);
+    var notes = [];
+    if (/\d/.test(src)) notes.push('numerals expand: the literal n costs n+1 nodes');
+    if (/\belim\b/.test(src)) notes.push('full node count; enumerator DLs may be lower — a goal-derived motive is charged 1 node (Ch. 12)');
+    var note = notes.length ? '\n(' + notes.join('; ') + ')' : '';
+    out.innerHTML = esc(src) + '\n<span class="dl">DL = ' + n + ' node' + (n === 1 ? '' : 's') + '</span>' + esc(note);
+  } catch (e) {
+    out.innerHTML = '<span class="hot">parse error:</span> ' + esc(e.message);
+  }
+}
+document.getElementById('dl-go').addEventListener('click', runDL);
+document.getElementById('dl-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') runDL(); });
+document.querySelectorAll('.dl-preset').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.getElementById('dl-input').value = b.textContent;
+    runDL();
+  });
+});
+runDL();
+
+/* ---------- chapter 11: enumeration explorer ---------- */
+var RUNS = [
+{ label: '(-> Nat Nat) — functions, tabulated', cmd: "--goal '(-> Nat Nat)' --enumerate 8 --use ''",
+out: "#000 [DL 2]  (lam (x0) x0)\n           0 1 2 3 4 5 6 7\n#001 [DL 2]  (lam (x0) 0)\n           0 0 0 0 0 0 0 0\n#002 [DL 3]  (lam (x0) (suc x0))\n           1 2 3 4 5 6 7 8\n#003 [DL 3]  (lam (x0) 1)\n           1 1 1 1 1 1 1 1\n#004 [DL 4]  (lam (x0) (suc (suc x0)))\n           2 3 4 5 6 7 8 9\n#005 [DL 4]  (lam (x0) 2)\n           2 2 2 2 2 2 2 2\n#006 [DL 5]  (lam (x0) (suc (suc (suc x0))))\n           3 4 5 6 7 8 9 10\n#007 [DL 5]  (lam (x0) 3)\n           3 3 3 3 3 3 3 3" },
+{ label: '(-> Bool Bool) — all sixteen spellings begin', cmd: "--goal '(-> Bool Bool)' --enumerate 8 --use ''",
+out: "#000 [DL 2]  (lam (x0) x0)\n#001 [DL 2]  (lam (x0) true)\n#002 [DL 2]  (lam (x0) false)\n#003 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => x0) (true => x0)))\n#004 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => true) (true => x0)))\n#005 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => false) (true => x0)))\n#006 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => x0) (true => true)))\n#007 [DL 6]  (lam (x0) (elim x0 (lam (x1.s) Bool) (false => true) (true => true)))" },
+{ label: '(List Bool) — data in DL order', cmd: "--goal '(List Bool)' --enumerate 6 --use ''",
+out: "#000 [DL 1]  nil\n#001 [DL 3]  (cons true nil)\n#002 [DL 3]  (cons false nil)\n#003 [DL 5]  (cons true (cons true nil))\n#004 [DL 5]  (cons true (cons false nil))\n#005 [DL 5]  (cons false (cons true nil))" },
+{ label: '(Fin 3) — exactly three inhabitants, ever', cmd: "--goal '(Fin 3)' --enumerate 3 --use ''",
+out: "#000 [DL 4]  (fz 2)\n#001 [DL 7]  (fs 2 (fz 1))\n#002 [DL 9]  (fs 2 (fs 1 (fz 0)))" },
+{ label: '(pi (n Nat) (Fin (suc n))) — a dependent function', cmd: "--goal '(pi (n Nat) (Fin (suc n)))' --enumerate 2 --use ''",
+out: "#000 [DL 3]  (lam (x0) (fz x0))\n           (fz 0) (fz 1) (fz 2) (fz 3) (fz 4) (fz 5) (fz 6) (fz 7)\n#001 [DL 9]  (lam (x0) (elim x0 (lam (x1.s) (Fin (suc x0))) (suc => (lam (x1 x2) x2)) (zero => (fz x0))))\n           (fz 0) (fz 1) (fz 2) (fz 3) (fz 4) (fz 5) (fz 6) (fz 7)" },
+{ label: 'Sig witness — solve for “n such that n = 2”', cmd: "--goal '(Sig Nat (lam (n) (Id Nat n 2)))' --enumerate 1 --use ''",
+out: "#000 [DL 5]  (pair 2 refl)" },
+{ label: 'refl by computation — add 2 2 = 4', cmd: "--goal '(Id Nat (add 2 2) 4)' --enumerate 1 --use ''",
+out: "#000 [DL 1]  refl" },
+{ label: 'sym — a theorem, discovered', cmd: "--goal '(pi (a Nat) (pi (b Nat) (-> (Id Nat a b) (Id Nat b a))))' --enumerate 1 --use ''",
+out: "#000 [DL 7]  (lam (x0 x1 x2) (elim x2 (lam (i3.0 x3.s) (Id Nat i3.0 x0)) (refl => refl)))" },
+{ label: 'trans — two equations chained', cmd: "--goal '(pi (a Nat) (pi (b Nat) (pi (c Nat) (-> (Id Nat a b) (Id Nat b c) (Id Nat a c)))))' --enumerate 1 --use '' --max-size 12",
+out: "#000 [DL 9]  (lam (x0 x1 x2 x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat x0 i5.0)) (refl => x3)))" },
+{ label: 'add k 0 = k — a proof needing induction', cmd: "--goal '(pi (k Nat) (Id Nat (add k 0) k))' --enumerate 1 --use 'Nat' --max-size 26",
+out: "#000 [DL 17]  (lam (x0) (elim x0 (lam (x1.s) (Id Nat (elim x1.s (lam (%1) Nat) (suc => (lam (%1 %2) (suc %2))) (zero => 0)) x1.s)) (suc => (lam (x1 x2) (elim x1 (lam (x3.s) (Id Nat (suc (elim x3.s (lam (%3) Nat) (suc => (lam (%3 %4) (suc %4))) (zero => 0))) (suc x3.s))) (suc => (lam (x3 x4) (elim x4 (lam (i5.0 x5.s) (Id Nat (suc (suc (elim x3 (lam (%5) Nat) (suc => (lam (%5 %6) (suc %6))) (zero => 0)))) (suc i5.0))) (refl => refl)))) (zero => refl)))) (zero => refl)))\n           refl refl refl refl refl refl refl refl" },
+{ label: 'U0 — enumerate the types themselves', cmd: "--goal 'U0' --enumerate 15",
+out: "goal: U0   (exposed: add, mul, Nat, Bool)\n#000 [DL 1]  Nat\n#001 [DL 1]  Bool\n#002 [DL 3]  (-> Nat Nat)\n#003 [DL 3]  (-> Nat Bool)\n#004 [DL 3]  (-> Bool Nat)\n#005 [DL 3]  (-> Bool Bool)\n#006 [DL 5]  (-> Nat (-> Nat Nat))\n#007 [DL 5]  (-> Nat (-> Nat Bool))\n#008 [DL 5]  (-> Nat (-> Bool Nat))\n#009 [DL 5]  (-> Nat (-> Bool Bool))\n#010 [DL 5]  (-> Bool (-> Nat Nat))\n#011 [DL 5]  (-> Bool (-> Nat Bool))\n#012 [DL 5]  (-> Bool (-> Bool Nat))\n#013 [DL 5]  (-> Bool (-> Bool Bool))\n#014 [DL 5]  (-> (-> Nat Nat) Nat)" },
+{ label: 'U1 — one level up, U0 is the least large type', cmd: "--goal 'U1' --enumerate 6",
+out: "#000 [DL 1]  U0\n#001 [DL 3]  (-> U0 U0)\n#002 [DL 5]  (-> U0 (-> U0 U0))\n#003 [DL 5]  (-> (-> U0 U0) U0)\n#004 [DL 7]  (-> U0 (-> U0 (-> U0 U0)))\n#005 [DL 7]  (-> U0 (-> (-> U0 U0) U0))" },
+{ label: 'inline data — functions out of a fresh Color', cmd: "--goal '(-> (data Color (red) (green) (blue)) Bool)' --enumerate 3 --use 'Bool'",
+out: "#000 [DL 2]  (lam (x0) true)\n#001 [DL 2]  (lam (x0) false)\n#002 [DL 7]  (lam (x0) (elim x0 (lam (x1.s) Bool) (blue => true) (green => true) (red => true)))" },
+{ label: '(-> Empty Bool) — ex falso, discovered', cmd: "--goal '(-> Empty Bool)' --enumerate 3 --use ''",
+out: "#000 [DL 2]  (lam (x0) true)\n#001 [DL 2]  (lam (x0) false)\n#002 [DL 4]  (lam (x0) (elim x0 (lam (x1.s) Bool) ))" },
+{ label: 'Empty — consistency, observed', cmd: "--goal 'Empty' --enumerate 1 --max-size 9 --use ''",
+out: "no inhabitants of size <= 9 found" }
+];
+var expSel = document.getElementById('exp-select');
+var expOut = document.getElementById('exp-out');
+RUNS.forEach(function (r, i) {
+  var o = document.createElement('option');
+  o.value = i; o.textContent = r.label;
+  expSel.appendChild(o);
+});
+function renderRun() {
+  var r = RUNS[expSel.value];
+  expOut.innerHTML = '<span class="cmd">$ python3 generate.py ' + esc(r.cmd) + '</span>\n' +
+    esc(r.out).replace(/#(\d+)/g, '<span class="dim">#$1</span>')
+              .replace(/\[DL (\d+)\]/g, '<span class="dl">[DL $1]</span>');
+}
+expSel.addEventListener('change', renderRun);
+renderRun();
+
+/* ---------- chapter 14: program-space browser ---------- */
+var brType = document.getElementById('br-type');
+var brSearch = document.getElementById('br-search');
+var brBody = document.querySelector('#br-table tbody');
+var brCount = document.getElementById('br-count');
+var seen = [];
+BIGSIGMA.forEach(function (r) { if (seen.indexOf(r.type) < 0) seen.push(r.type); });
+var optAll = document.createElement('option');
+optAll.value = ''; optAll.textContent = 'all types (' + seen.length + ')';
+brType.appendChild(optAll);
+seen.forEach(function (t) {
+  var o = document.createElement('option');
+  o.value = t; o.textContent = t;
+  brType.appendChild(o);
+});
+function renderBrowser() {
+  var t = brType.value, q = brSearch.value.toLowerCase();
+  var html = '', shown = 0;
+  BIGSIGMA.forEach(function (r, i) {
+    if (t && r.type !== t) return;
+    if (q && r.term.toLowerCase().indexOf(q) < 0 && r.type.toLowerCase().indexOf(q) < 0) return;
+    shown++;
+    html += '<tr><td class="mut">' + i + '</td><td><span style="color:var(--indigo)">' + r.dl +
+      '</span></td><td style="color:var(--indigo-bright)">' + esc(r.type) +
+      '</td><td>' + esc(r.term) + '</td></tr>';
+  });
+  brBody.innerHTML = html || '<tr><td colspan="4" class="mut">no rows match</td></tr>';
+  brCount.textContent = shown + ' of ' + BIGSIGMA.length + ' rows shown';
+}
+brType.addEventListener('change', renderBrowser);
+brSearch.addEventListener('input', renderBrowser);
+renderBrowser();
+
+/* ---------- chapter 14: weave gallery (dedup grids, real output) ---------- */
+var WEAVES = [
+  { label: '(lam (x0 x1) true)', dl: 3, rows: ['########','########','########','########','########','########','########','########'] },
+  { label: '(lam (x0 x1) false)', dl: 3, rows: ['........','........','........','........','........','........','........','........'] },
+  { label: 'elim x0 · zero=>true', dl: 9, rows: ['########','........','........','........','........','........','........','........'] },
+  { label: 'elim x0 · zero=>false', dl: 9, rows: ['........','########','########','########','########','########','########','########'] },
+  { label: 'elim x1 · zero=>true', dl: 9, rows: ['#.......','#.......','#.......','#.......','#.......','#.......','#.......','#.......'] },
+  { label: 'elim x1 · zero=>false', dl: 9, rows: ['.#######','.#######','.#######','.#######','.#######','.#######','.#######','.#######'] }
+];
+var gallery = document.getElementById('weave-gallery');
+WEAVES.forEach(function (w) {
+  var fig = document.createElement('figure');
+  fig.className = 'swatch';
+  fig.style.margin = '0';
+  var grid = document.createElement('div');
+  grid.className = 'weave';
+  grid.style.gridTemplateColumns = 'repeat(8, 13px)';
+  grid.setAttribute('role', 'img');
+  grid.setAttribute('aria-label', w.label + ', an 8 by 8 boolean grid');
+  w.rows.forEach(function (row) {
+    row.split('').forEach(function (ch) {
+      var cell = document.createElement('i');
+      cell.className = ch === '#' ? 'on' : 'off';
+      grid.appendChild(cell);
+    });
+  });
+  var cap = document.createElement('figcaption');
+  cap.textContent = '[DL ' + w.dl + '] ' + w.label;
+  fig.appendChild(grid);
+  fig.appendChild(cap);
+  gallery.appendChild(fig);
+});
+
+})();
+</script>
+
+</body>
+</html>
