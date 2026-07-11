@@ -120,6 +120,17 @@ define('mul', arrow(V('Nat'), V('Nat'), V('Nat')),
                        {'zero': nat(0),
                         'suc': lam('k ih', ap('add', V('n'), V('ih')))})))
 
+# leq recurses on m with motive Nat -> Bool: the suc case peels n and
+# defers to the induction hypothesis, so leq (suc k) (suc j) = leq k j.
+define('leq', arrow(V('Nat'), V('Nat'), V('Bool')),
+       lam('m', elim(V('m'), lam('_x', arrow(V('Nat'), V('Bool'))),
+                     {'zero': lam('n', ('con', 'true', [])),
+                      'suc': lam('k ih n',
+                                 elim(V('n'), lam('_x', V('Bool')),
+                                      {'zero': ('con', 'false', []),
+                                       'suc': lam('j _ih',
+                                                  ap('ih', V('j')))}))})))
+
 # --- Sigma and Id: pairs and equality are data declarations ----------------
 
 define('Sig',

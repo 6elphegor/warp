@@ -200,18 +200,38 @@ $ python3 generate.py --goal 'U0' --samples 3 --inhabit 2 --seed 11 --use 'Nat,B
 For observable goals (`Nat -> ... -> data`), `--dedup` keys enumeration
 on the observed input/output grid instead of the program text —
 enumerate *data points*, not programs. Boolean-valued grids render as
-`#`/`.`:
+`#`/`.`, so a `Nat -> Nat -> Bool` goal enumerates binary images,
+simplest first. With `leq` exposed, image #000 is `leq` itself, drawn
+as its own triangle:
 
 ```
-$ python3 generate.py --goal '(-> Nat Nat Bool)' --enumerate 2 --dedup --use 'Bool'
-#000 [DL 3]  (lam (x0 x1) true)
+$ python3 generate.py --goal '(-> Nat Nat Bool)' --enumerate 4 --dedup --use 'Bool,leq'
+#000 [DL 1]  leq
+           ########
+           .#######
+           ..######
+           ...#####
+           ....####
+           .....###
+           ......##
+           .......#
+#001 [DL 3]  (lam (x0 x1) true)
            ########
            ########
            ...
-#001 [DL 3]  (lam (x0 x1) false)
+#002 [DL 3]  (lam (x0 x1) false)
            ........
            ........
            ...
+#003 [DL 5]  (lam (x0) (leq (suc x0)))
+           .#######
+           ..######
+           ...#####
+           ....####
+           .....###
+           ......##
+           .......#
+           ........
 ```
 
 ### Postulates
@@ -245,7 +265,7 @@ python3 generate.py --goal '(-> F F)' --samples 5 \
 
 Prelude names available to `--use`: `Unit`, `Empty`, `Bool`, `Nat`,
 `Sig`, `Id`, `List`, `Vec`, `Fin` (types) and `exfalso`, `not`, `add`,
-`mul`, `fst`, `sym`, `trans`, `cong`, `append` (functions).
+`mul`, `leq`, `fst`, `sym`, `trans`, `cong`, `append` (functions).
 
 ## Description length
 

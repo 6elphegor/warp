@@ -39,6 +39,15 @@ ok('mul 3 4 = 12',
 ok('not true = false',
    to_str(norm_top(ap('not', ('con', 'true', [])), V('Bool'))) == 'false')
 
+ok('leq 2 3 = true',
+   to_str(norm_top(ap('leq', nat(2), nat(3)), V('Bool'))) == 'true')
+
+ok('leq 3 3 = true',
+   to_str(norm_top(ap('leq', nat(3), nat(3)), V('Bool'))) == 'true')
+
+ok('leq 4 3 = false',
+   to_str(norm_top(ap('leq', nat(4), nat(3)), V('Bool'))) == 'false')
+
 # --- let: transparent local definitions ---------------------------------
 
 ok('let k = add 2 2 in add k k = 8',
