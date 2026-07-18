@@ -1,0 +1,11 @@
+[package]
+name = "warpgen"
+version = "0.1.0"
+edition = "2021"
+description = "Warp (type,term)-pair data generator: kernel, samplers, enumerators, forward tables, respeller, and a checking oracle for LLM training pipelines."
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
