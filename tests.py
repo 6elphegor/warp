@@ -251,6 +251,45 @@ ok('indexed local family round-trips readback',
 ok('indexed local family still enumerates',
    bool(list(enumerate_goal(sc_v, gvv, 2, 6))))
 
+# --- forward mode: infer-direction construction -------------------------
+# Every pair must re-check against its *printed* type, the stream must
+# be joint-DL ordered, and the moves must reach applications, binder
+# discharges, and Id theorems (each arriving with its proof).
+
+from generate import forward_enumerate, forward_sample, type_head  # noqa: E402
+import itertools  # noqa: E402
+
+sc_fw = root_scope(['Nat', 'Bool', 'not'])
+fpairs = forward_enumerate(sc_fw, 10, depth=2)
+ok('forward table is nonempty', bool(fpairs))
+ok('forward pairs are joint-DL ordered',
+   all(a.dl <= b.dl for a, b in zip(fpairs, fpairs[1:])))
+for e in fpairs:
+    _, eT = infer_type(sc_fw.ctx, sc_fw.env, 0, e.qT)
+    check(sc_fw.ctx, sc_fw.env, 0, e.t, eval_(eT, sc_fw.env))
+ok('every forward pair re-checks against its printed type')
+ok('forward reaches applications',
+   any(e.t[0] == 'app' for e in fpairs))
+ok('forward discharges lambdas with their Pi read off',
+   any(e.t[0] == 'lam' and e.qT[0] == 'pi' for e in fpairs))
+ok('forward reaches eliminations',
+   any(e.t[0] == 'elim' for e in forward_enumerate(sc_fw, 11, depth=1)))
+
+sc_th = root_scope(['Nat', 'add', 'Id'])
+th = [e for e in forward_enumerate(sc_th, 11, depth=0)
+      if type_head(e.qT) == 'Id']
+ok('forward mines Id theorems with proofs attached',
+   any(e.t == ('con', 'refl', []) for e in th))
+
+fs = list(itertools.islice(
+    forward_sample(root_scope(['Nat', 'Bool', 'not']),
+                   random.Random(7), 12), 20))
+ok('forward sampling lands moves', len(fs) == 20)
+ok('sampled pairs re-check against their printed types',
+   all(check(CTX, ENV, 0, e.t,
+             eval_(infer_type(CTX, ENV, 0, e.qT)[1], ENV)) is not None
+       for e in fs))
+
 # the sampler's invented types get the same treatment (--inhabit path)
 sc_s = root_scope(['Nat', 'Bool'])
 _, edt = infer_type(sc_s.ctx, sc_s.env, 0,

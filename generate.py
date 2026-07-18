@@ -20,9 +20,23 @@ and charged their full size. Enumeration is therefore genuine proof
 enumeration: sym and trans are discovered from bare goals, and
 induction proofs are found with their motives synthesized.
 
+Forward mode inverts the direction: instead of searching for
+inhabitants of a given goal, a table of (term, type) pairs is grown by
+moves that only combine entries already known well-typed --
+application, constructor application, binder discharge from hypothesis
+sub-tables, elimination -- and every move reads its result type off
+the construction. Work is proportional to pairs produced rather than
+to a search that may fail, so every Id-typed pair is a theorem arriving
+with its proof attached. The trade is conditioning: the types fall out
+rather than being chosen (--goal and --theorems filter the stream).
+
     --enumerate N   first N inhabitants in description-length order
     --samples N     random inhabitants under a geometric DL prior
     --goal U0 --samples K --inhabit J   sample types, then inhabit them
+    --forward N     first N (type, term) pairs grown in the infer
+                    direction, ordered by joint DL (1 + |type| + |term|)
+    --forward-samples N   random forward walk; every landed move is a
+                    new labeled pair
 
 Description length is one node per construct (count_nodes in kernel.py);
 numerals are constructor trees and cost what unary costs -- positional
@@ -38,6 +52,7 @@ so the spellings a let shares with plain enumeration are never emitted.
 import argparse
 import random
 import sys
+from collections import namedtuple
 
 from kernel import (check, infer, infer_type, eval_, vapp, vapps, capply,
                     conv, quote, to_str, count_nodes, case_type, mu_parts,
@@ -771,6 +786,393 @@ def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
 
 
 # ---------------------------------------------------------------------------
+# Forward mode: construction in the infer direction. A table of
+# (term, type) pairs is grown by moves that only ever combine entries
+# already known well-typed, and every move reads its result type off
+# the construction -- work is proportional to pairs produced, never to
+# a goal-directed search that may fail (the sole residue is index
+# matching at constructors). Binder forms are Curry-style, so they are
+# reachable only through the hypothesis mechanism: a sub-table is
+# saturated under x : A and each of its entries discharges to a lam
+# (and, for type-valued bodies, a pi). Pairs are priced by joint DL --
+# 1 + |type term| + |term|, the everything-pair measure -- and capped.
+# ---------------------------------------------------------------------------
+
+FEntry = namedtuple('FEntry', 't et tv v qT dl nkey domkey')
+
+
+def terminal_level(tv, l):
+    """The universe level a Pi chain lands in, or None."""
+    k = l + 4096
+    try:
+        while tv[0] == 'VPi':
+            tv = capply(tv[1], tv[3], vvar(k))
+            k += 1
+    except (TypeErr, OutOfFuel):
+        return None
+    return tv[1] if tv[0] == 'VU' else None
+
+
+def type_head(t):
+    """The head variable of an application-spine type term, or None."""
+    while t[0] == 'app':
+        t = t[1]
+    return t[1] if t[0] == 'var' else None
+
+
+class FTable:
+    """A forward table over one scope: seeds are the scope's variables
+    and U0; moves add pairs. Enumeration closes to a fixpoint under the
+    DL cap; sampling takes weighted random steps on the same moves.
+    Sub-tables (one per domain a binder move uses) live in the
+    hypothesis-extended scope and are keyed by domain entry.
+
+    Candidates are selected by normal-form type key (NbE readback is
+    canonical for convertible values, minus function eta on stuck
+    components), and the kernel re-check at add() is the authority on
+    every admitted pair."""
+
+    def __init__(self, sc, max_dl, depth):
+        self.sc, self.max_dl, self.depth = sc, max_dl, depth
+        self.entries, self.seen = [], set()
+        self.subs, self.tried = {}, set()
+        self.by_type = {}   # normal-form type string -> [entry index]
+        for nm, tv in sc.vars:
+            self.add(('var', nm), tv)
+        self.add(('u', 0), ('VU', 1))
+
+    def add(self, t, tv, qT=None):
+        """Admit a candidate pair: dedup, price, re-check, evaluate.
+        qT is the type as a term; when a move has a natural spelling
+        (a con's type entry, a discharged pi) it passes it, otherwise
+        the type value is quoted."""
+        try:
+            nq = quote(tv, self.sc.l, self.sc.names)
+            if qT is None:
+                qT = nq
+            key = (to_str(t), to_str(qT))
+        except (TypeErr, OutOfFuel):
+            return None
+        if key in self.seen:
+            return None
+        self.seen.add(key)
+        dl = 1 + count_nodes(qT) + count_nodes(t)
+        if dl > self.max_dl:
+            return None
+        try:
+            et = check(self.sc.ctx, self.sc.env, self.sc.l, t, tv)
+            v = eval_(et, self.sc.env)
+            domkey = (to_str(quote(tv[2], self.sc.l, self.sc.names))
+                      if tv[0] == 'VPi' else None)
+        except (TypeErr, OutOfFuel, RecursionError):
+            return None
+        e = FEntry(t, et, tv, v, qT, dl, to_str(nq), domkey)
+        self.by_type.setdefault(e.nkey, []).append(len(self.entries))
+        self.entries.append(e)
+        return e
+
+    def bucket_of(self, Tv):
+        """Indices of entries whose type readback matches Tv's."""
+        try:
+            key = to_str(quote(Tv, self.sc.l, self.sc.names))
+        except (TypeErr, OutOfFuel):
+            return []
+        return self.by_type.get(key, [])
+
+    # -- moves ------------------------------------------------------------
+
+    def mk_apply(self, fi, ai):
+        f, a = self.entries[fi], self.entries[ai]
+        if f.tv[0] != 'VPi' or f.t[0] == 'lam':  # redex heads don't infer
+            return None
+        try:
+            tv = capply(f.tv[1], f.tv[3], a.v)
+        except (TypeErr, OutOfFuel):
+            return None
+        return self.add(('app', f.t, a.t), tv)
+
+    def gen_cons(self, ti):
+        """Constructor pairs at a table type: fields drawn from the
+        table left-to-right dependently, result indices checked."""
+        e = self.entries[ti]
+        if e.tv[0] != 'VU' or not is_data(e.v):
+            return
+        d, denv, idx = mu_parts(e.v)
+        selfB = ('VMu', d, denv, ())
+
+        def go(tag, fields, res, i, fe, args, picks):
+            if i == len(fields):
+                leaf = ('c', ti, tag, picks)
+                if leaf in self.tried:
+                    return
+                self.tried.add(leaf)
+                try:
+                    if all(safe_conv(eval_(r, fe), g, self.sc.l)
+                           for g, r in zip(idx, res)):
+                        ne = self.add(('con', tag, args), e.v, qT=e.t)
+                        if ne:
+                            yield ne
+                except (TypeErr, OutOfFuel):
+                    pass
+                return
+            f = fields[i]
+            try:
+                if f[0] == 'arg':
+                    Tv = eval_(f[2], fe)
+                else:
+                    Tv = vapps(selfB, [eval_(x, fe) for x in f[2]])
+            except (TypeErr, OutOfFuel):
+                return
+            for ci in list(self.bucket_of(Tv)):
+                c = self.entries[ci]
+                yield from go(tag, fields, res, i + 1,
+                              {**fe, f[1]: c.v}, args + [c.t],
+                              picks + (ci,))
+
+        for tag, fields, res in d['cons']:
+            yield from go(tag, fields, res, 0, dict(denv), [], ())
+
+    def mk_con_random(self, ti, rng):
+        e = self.entries[ti]
+        if e.tv[0] != 'VU' or not is_data(e.v) or not e.v[1]['cons']:
+            return None
+        d, denv, idx = mu_parts(e.v)
+        selfB = ('VMu', d, denv, ())
+        tag, fields, res = d['cons'][rng.randrange(len(d['cons']))]
+        fe, args = dict(denv), []
+        try:
+            for f in fields:
+                if f[0] == 'arg':
+                    Tv = eval_(f[2], fe)
+                else:
+                    Tv = vapps(selfB, [eval_(x, fe) for x in f[2]])
+                cs = self.bucket_of(Tv)
+                if not cs:
+                    return None
+                c = self.entries[cs[rng.randrange(len(cs))]]
+                fe[f[1]] = c.v
+                args.append(c.t)
+            if not all(safe_conv(eval_(r, fe), g, self.sc.l)
+                       for g, r in zip(idx, res)):
+                return None
+        except (TypeErr, OutOfFuel):
+            return None
+        return self.add(('con', tag, args), e.v, qT=e.t)
+
+    def _sub(self, di, close):
+        """The hypothesis sub-table for domain entry di (or None)."""
+        if di in self.subs:
+            return self.subs[di]
+        dome = self.entries[di]
+        sub_max = self.max_dl - 2 - count_nodes(dome.t)
+        if self.depth <= 0 or dome.tv[0] != 'VU' or sub_max < 3:
+            self.subs[di] = None
+            return None
+        x = f'x{self.sc.l}'
+        sc2, _ = self.sc.bind(x, dome.v)
+        sub = FTable(sc2, sub_max, self.depth - 1)
+        if close:
+            sub.close()
+        self.subs[di] = (x, sc2, sub)
+        return self.subs[di]
+
+    def mk_lam(self, di, bi):
+        s = self.subs.get(di)
+        if not s:
+            return None
+        x, sc2, sub = s
+        dome, b = self.entries[di], sub.entries[bi]
+        try:
+            qB = quote(b.tv, sc2.l, sc2.names)
+            piT = ('pi', x, dome.t, qB)
+            piV = eval_(piT, self.sc.env)
+        except (TypeErr, OutOfFuel):
+            return None
+        return self.add(('lam', x, b.t), piV, qT=piT)
+
+    def mk_pi(self, di, bi):
+        s = self.subs.get(di)
+        if not s:
+            return None
+        x, _, sub = s
+        dome, b = self.entries[di], sub.entries[bi]
+        if b.tv[0] != 'VU':
+            return None
+        lev = max(dome.tv[1], b.tv[1])
+        return self.add(('pi', x, dome.t, b.t), ('VU', lev), qT=('u', lev))
+
+    def _elim_parts(self, si, mi):
+        """Validated (level, case types, result type) for eliminating
+        entry si under motive entry mi; failures are negative-cached."""
+        hkey = ('eh', si, mi)
+        if hkey in self.tried:
+            return None
+        s, m = self.entries[si], self.entries[mi]
+        if (not is_data(s.tv) or s.t[0] in ('con', 'lam')
+                or m.tv[0] != 'VPi'):
+            self.tried.add(hkey)
+            return None
+        glev = terminal_level(m.tv, self.sc.l)
+        if glev is None:
+            self.tried.add(hkey)
+            return None
+        d, denv, idx = mu_parts(s.tv)
+        selfB = ('VMu', d, denv, ())
+        if not safe_conv(m.tv, motive_type_v(d, denv, selfB, glev),
+                         self.sc.l):
+            self.tried.add(hkey)
+            return None
+        try:
+            ctypes = [(tag, case_type(denv, selfB, m.v, tag, fields, res))
+                      for tag, fields, res in d['cons']]
+            rTv = vapps(m.v, idx + [s.v])
+        except (TypeErr, OutOfFuel):
+            self.tried.add(hkey)
+            return None
+        return glev, ctypes, rTv
+
+    def gen_elims(self, si, mi):
+        parts = self._elim_parts(si, mi)
+        if parts is None:
+            return
+        glev, ctypes, rTv = parts
+        s, m = self.entries[si], self.entries[mi]
+
+        def go(i, acc, picks):
+            if i == len(ctypes):
+                leaf = ('el', si, mi, picks)
+                if leaf in self.tried:
+                    return
+                self.tried.add(leaf)
+                ne = self.add(('elim', glev, s.t, m.t, dict(acc)), rTv)
+                if ne:
+                    yield ne
+                return
+            tag, ct = ctypes[i]
+            for ci in list(self.bucket_of(ct)):
+                yield from go(i + 1, acc + [(tag, self.entries[ci].t)],
+                              picks + (ci,))
+
+        yield from go(0, [], ())
+
+    def mk_elim_random(self, si, mi, rng):
+        parts = self._elim_parts(si, mi)
+        if parts is None:
+            return None
+        glev, ctypes, rTv = parts
+        s, m = self.entries[si], self.entries[mi]
+        cases = {}
+        for tag, ct in ctypes:
+            cs = self.bucket_of(ct)
+            if not cs:
+                return None
+            cases[tag] = self.entries[cs[rng.randrange(len(cs))]].t
+        return self.add(('elim', glev, s.t, m.t, cases), rTv)
+
+    # -- drivers ----------------------------------------------------------
+
+    def close(self):
+        """Saturate to a fixpoint under the DL cap."""
+        for _ in range(64):
+            n = len(self.entries)
+            for fi in range(n):
+                dk = self.entries[fi].domkey
+                if dk is None:
+                    continue
+                for ai in list(self.by_type.get(dk, [])):
+                    if ('app', fi, ai) not in self.tried:
+                        self.tried.add(('app', fi, ai))
+                        self.mk_apply(fi, ai)
+            for ti in range(n):
+                for _ in self.gen_cons(ti):
+                    pass
+            for di in range(n):
+                if self._sub(di, close=True):
+                    _, _, sub = self.subs[di]
+                    for bi in range(len(sub.entries)):
+                        if ('bind', di, bi) not in self.tried:
+                            self.tried.add(('bind', di, bi))
+                            self.mk_lam(di, bi)
+                            self.mk_pi(di, bi)
+            for si in range(n):
+                if not is_data(self.entries[si].tv):
+                    continue
+                for mi in range(n):
+                    for _ in self.gen_elims(si, mi):
+                        pass
+            if len(self.entries) == n:
+                return
+
+    def random_step(self, rng):
+        """One weighted random move; the new pair, or None."""
+        n = len(self.entries)
+        kind = weighted(rng, [('app', 2.0), ('con', 2.0),
+                              ('bind', 1.2), ('elim', 0.6)])
+        if kind == 'app':
+            fs = [i for i in range(n)
+                  if self.entries[i].domkey is not None]
+            if not fs:
+                return None
+            fi = rng.choice(fs)
+            cs = self.by_type.get(self.entries[fi].domkey, [])
+            return self.mk_apply(fi, rng.choice(cs)) if cs else None
+        if kind == 'con':
+            ts = [i for i in range(n) if self.entries[i].tv[0] == 'VU'
+                  and is_data(self.entries[i].v)]
+            if not ts:
+                return None
+            # indexed families are the theorem-bearing minority (their
+            # constructors are the index-checked ones): visit them often
+            ix = [i for i in ts if self.entries[i].v[1]['indices']]
+            pool = ix if ix and rng.random() < 0.5 else ts
+            return self.mk_con_random(rng.choice(pool), rng)
+        if kind == 'bind':
+            ds = [i for i in range(n) if self.entries[i].tv[0] == 'VU']
+            if not ds:
+                return None
+            di = rng.choice(ds)
+            s = self._sub(di, close=False)
+            if s is None:
+                return None
+            _, _, sub = s
+            for _ in range(3):
+                sub.random_step(rng)
+            if not sub.entries:
+                return None
+            bi = rng.randrange(len(sub.entries))
+            if sub.entries[bi].tv[0] == 'VU' and rng.random() < 0.35:
+                return self.mk_pi(di, bi)
+            return self.mk_lam(di, bi)
+        ss = [i for i in range(n) if is_data(self.entries[i].tv)]
+        ms = [i for i in range(n) if self.entries[i].tv[0] == 'VPi']
+        if not ss or not ms:
+            return None
+        return self.mk_elim_random(rng.choice(ss), rng.choice(ms), rng)
+
+
+def forward_enumerate(sc, max_dl, depth=3):
+    """All forward pairs within the joint-DL cap, DL order."""
+    tab = FTable(sc, max_dl, depth)
+    tab.close()
+    return sorted(tab.entries,
+                  key=lambda e: (e.dl, to_str(e.qT), to_str(e.t)))
+
+
+def forward_sample(sc, rng, max_dl, depth=3, stall=2000):
+    """Random forward walk: yields each landed pair; ends after `stall`
+    consecutive misses (the table saturating under the cap)."""
+    tab = FTable(sc, max_dl, depth)
+    misses = 0
+    while misses < stall:
+        e = tab.random_step(rng)
+        if e is None:
+            misses += 1
+            continue
+        misses = 0
+        yield e
+
+
+# ---------------------------------------------------------------------------
 # Goal expressions: a tiny s-expression surface over prelude names.
 #   (-> A B C)   (pi (x A) B)   (lam (x ...) e)   (let (x v) e)
 #   (f a b)   ints for Nat
@@ -918,13 +1320,27 @@ def observe(sc, et, goal, window):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--goal', required=True,
+    ap.add_argument('--goal',
                     help="e.g. '(-> Nat Nat)', '(Id Nat (add 2 2) 4)', "
-                         "'(Sig Nat (lam (n) (Id Nat n 2)))', 'U0'")
+                         "'(Sig Nat (lam (n) (Id Nat n 2)))', 'U0'; "
+                         'optional in forward modes, where it filters '
+                         'the stream')
     ap.add_argument('--enumerate', type=int, default=0, metavar='N',
                     help='first N inhabitants in description-length order')
     ap.add_argument('--samples', type=int, default=0, metavar='N',
                     help='N random inhabitants under the DL prior')
+    ap.add_argument('--forward', type=int, default=0, metavar='N',
+                    help='first N (type, term) pairs grown in the infer '
+                         'direction, ordered by joint DL (1+|type|+|term|)')
+    ap.add_argument('--forward-samples', type=int, default=0, metavar='N',
+                    help='random forward walk: N pairs, each a landed move')
+    ap.add_argument('--forward-max', type=int, default=12,
+                    help='joint-DL cap for forward construction')
+    ap.add_argument('--forward-depth', type=int, default=3,
+                    help='binder nesting depth for forward construction')
+    ap.add_argument('--theorems', action='store_true',
+                    help='forward modes: keep only Id-typed pairs '
+                         '(each theorem arrives with its proof)')
     ap.add_argument('--inhabit', type=int, default=0, metavar='K',
                     help='with a universe goal: also sample K inhabitants '
                          'of each sampled type')
@@ -960,15 +1376,48 @@ def main():
         if u not in prelude.CTX:
             sys.exit(f'--use: unknown name {u!r}')
     sc = root_scope(use)
-    goalT = parse_goal(args.goal)
-    _, egoal = infer_type(sc.ctx, sc.env, 0, goalT)
-    register_local_data(egoal, sc)
-    goalV = eval_(egoal, sc.env)
-    print(f'goal: {to_str(egoal)}   '
-          f'(exposed: {", ".join(use) if use else "nothing"})')
+    goalV = None
+    if args.goal:
+        goalT = parse_goal(args.goal)
+        _, egoal = infer_type(sc.ctx, sc.env, 0, goalT)
+        register_local_data(egoal, sc)
+        goalV = eval_(egoal, sc.env)
+        print(f'goal: {to_str(egoal)}   '
+              f'(exposed: {", ".join(use) if use else "nothing"})')
+    elif not (args.forward or args.forward_samples):
+        sys.exit('--goal is required unless --forward/--forward-samples')
 
     rng = random.Random(args.seed)
     shown = 0
+
+    if args.forward or args.forward_samples:
+        def keep(e):
+            if goalV is not None and not safe_conv(e.tv, goalV, 0):
+                return False
+            return not args.theorems or type_head(e.qT) == 'Id'
+
+        if args.forward:
+            stream = iter(forward_enumerate(sc, args.forward_max,
+                                            args.forward_depth))
+            want = args.forward
+        else:
+            stream = forward_sample(sc, rng, args.forward_max,
+                                    args.forward_depth)
+            want = args.forward_samples
+        for e in stream:
+            if not keep(e):
+                continue
+            print(f'#{shown:03d} [DL {e.dl}]  {to_str(e.t)}  :  '
+                  f'{to_str(e.qT)}')
+            obs = observe(sc, e.et, e.tv, args.window)
+            if obs:
+                print(f'           {obs}')
+            shown += 1
+            if shown >= want:
+                break
+        if shown < want:
+            print(f'({shown} pairs within DL {args.forward_max})')
+        return
 
     if args.enumerate:
         seen_obs = set()

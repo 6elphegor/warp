@@ -195,6 +195,38 @@ $ python3 generate.py --goal 'U0' --samples 3 --inhabit 2 --seed 11 --use 'Nat,B
       inhabitant: (c0 false)
 ```
 
+### Forward mode: theorems from proofs
+
+`--forward` inverts the direction. Instead of searching for
+inhabitants of a given goal, it grows a table of `(term, type)` pairs
+by moves that only combine entries already known well-typed —
+application, constructor application, binder discharge under a
+hypothesis, elimination — and reads each result type off the
+construction. Work is proportional to pairs produced rather than to a
+search that may fail, so every `Id`-typed pair is a theorem arriving
+with its proof attached; `--theorems` filters to exactly those, and
+`--goal` (optional here) filters to one type. Pairs are priced by
+joint DL (`1 + |type| + |term|`, the everything-pair measure) and
+capped by `--forward-max`:
+
+```
+$ python3 generate.py --forward 30 --use 'Nat,add,Id' --forward-max 14 --theorems
+#000 [DL 9]  refl  :  (Id Nat 0 0)
+#001 [DL 11]  refl  :  (Id Nat 1 1)
+#002 [DL 13]  refl  :  (Id Nat (add 0 0) 0)
+#003 [DL 13]  refl  :  (Id Nat 0 (add 0 0))
+#004 [DL 13]  refl  :  (Id Nat 2 2)
+```
+
+`--forward-samples` runs a random walk on the same moves — near
+rejection-free, since a move lands unless it duplicates or busts the
+cap, which suits dataset generation better than enumeration's
+exhaustive order. The backward modes remain the query side of the
+pair: a chosen goal, searched. Forward covers only what its moves
+construct (notably, redex spellings and single-use lets never arise),
+and binder bodies come from hypothesis sub-tables bounded by
+`--forward-depth`.
+
 ### Observational dedup
 
 For observable goals (`Nat -> ... -> data`), `--dedup` keys enumeration
