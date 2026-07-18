@@ -357,7 +357,8 @@ footer.book-end {
   <a href="#ch12"><span class="n">12</span>Proof search for free</a>
   <a href="#ch13"><span class="n">13</span>Sampling under the prior</a>
   <a href="#ch14"><span class="n">14</span>Enumerating everything</a>
-  <a href="#ch15"><span class="n">15</span>Recipes for datasets</a>
+  <a href="#ch15"><span class="n">15</span>The loom in reverse</a>
+  <a href="#ch16"><span class="n">16</span>Recipes for datasets</a>
   <div class="toc-part">Appendices</div>
   <a href="#appA"><span class="n">A</span>Syntax reference</a>
   <a href="#appB"><span class="n">B</span>The typing rules</a>
@@ -394,7 +395,7 @@ footer.book-end {
   <p>This book teaches <strong>Warp</strong>: a small dependently typed language whose entire purpose is to <em>enumerate or sample the inhabitants of any type</em>, in order of simplicity. It assumes you are a programmer. It does not assume you know what a dependent type, an eliminator, a universe, or a motive is — every one of those words gets built up from things you already know, and every concept is demonstrated with a real run of the actual tool. No output in this book is invented; everything after a <code>$</code> was produced by <code>generate.py</code> from the Warp repository.</p>
   <p>Warp is implemented in about two thousand lines of dependency-free Python across four files: <code>kernel.py</code> (the type theory), <code>prelude.py</code> (the standard library — which, as you'll see, is shockingly small because almost nothing is built in), <code>generate.py</code> (the enumerator and sampler), and <code>tests.py</code>. Where a concept lives in the code, the book says so in a note like this: <span class="kern">kernel.py · check()</span>. You are encouraged to read along in the source; none of it is long.</p>
   <p><strong>The name.</strong> On a loom, the <em>warp</em> is the set of threads held in tension, through which the <em>weft</em> is woven. Warp is the successor to a language called Weft, and the metaphor is honest: the type system holds the space of programs in tension, and the generator passes through it, row by row, weaving out every cloth the threads permit. That image — every possible cloth, in order of simplicity — is the whole book in one sentence.</p>
-  <p>Interludes marked <span class="smallcaps" style="color:var(--madder)">Try it</span> are commands to run yourself. Quizzes are answered by clicking; predictions made before revealing are worth ten explanations. Exercises come with hidden solutions. Part I says why the language exists. Part II builds the type theory from simply typed functions upward. Part III explains the simplicity prior. Part IV is the payoff: the enumerator, the proof search, the sampler, and the trick that turns the entire language into a single enumerable dataset.</p>
+  <p>Interludes marked <span class="smallcaps" style="color:var(--madder)">Try it</span> are commands to run yourself. Quizzes are answered by clicking; predictions made before revealing are worth ten explanations. Exercises come with hidden solutions. Part I says why the language exists. Part II builds the type theory from simply typed functions upward. Part III explains the simplicity prior. Part IV is the payoff: the enumerator, the proof search, the sampler, the trick that turns the entire language into a single enumerable dataset — and the loom run in reverse, where programs are built first and their types read off.</p>
 </section>
 
 <section class="chapter" id="ch1">
@@ -700,7 +701,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
 
   <h3>Two modes: infer and check</h3>
   <p>Chapter 3 flagged that lambdas carry no annotations. The trick that makes this work is <strong>bidirectional typechecking</strong>: two mutually recursive judgments instead of one.</p>
-  <p><strong>Infer</strong> (given a term, compute its type) handles terms whose type is self-evident: variables (look them up), universes (<code>U l : U (l+1)</code>), Pi types, applications (infer the function, check the argument against its domain), <code>let</code>, declarations, <code>elim</code>. <strong>Check</strong> (given a term <em>and</em> a candidate type, validate) handles the two constructs whose type is <em>not</em> self-evident: <code>lam</code> — which could inhabit many Pis — and <code>con</code> — since many datatypes may share a constructor name. Checking a <code>lam</code> against a Pi pushes the bound variable into scope and checks the body; checking anything inferable just infers and compares. <span class="kern">kernel.py · infer(), check()</span></p>
+  <p><strong>Infer</strong> (given a term, compute its type) handles terms whose type is self-evident: variables (look them up), universes (<code>U l : U (l+1)</code>), Pi types, applications (infer the function, check the argument against its domain), <code>let</code>, <code>the</code> (an ascription carries its type on its sleeve), declarations, <code>elim</code>. <strong>Check</strong> (given a term <em>and</em> a candidate type, validate) handles the two constructs whose type is <em>not</em> self-evident: <code>lam</code> — which could inhabit many Pis — and <code>con</code> — since many datatypes may share a constructor name. Checking a <code>lam</code> against a Pi pushes the bound variable into scope and checks the body; checking anything inferable just infers and compares. <span class="kern">kernel.py · infer(), check()</span></p>
   <p>This division is why Warp terms are annotation-free without any Hindley–Milner-style unification: <em>information flows from the goal</em>. And it is exactly the shape of the generator: <code>--goal</code> is a checking judgment run in reverse. The bidirectional split even dictates a rule you'll meet twice more (Chapters 10 and 11): a <code>let</code>-bound value must be <em>inferable</em>, because <code>let</code> has no annotation slot to check a bare lambda against.</p>
 
   <h3>Conversion: when are two types "the same"?</h3>
@@ -712,6 +713,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
 
   <h3>let is transparent</h3>
   <p>One construct got only a nod so far. <code>(let (x e₁) e₂)</code> binds <code>x</code> to the <em>value</em> of <code>e₁</code> — not to a frozen unknown. The body's type may mention <code>x</code>, and conversion sees straight through it, because the environment literally maps <code>x</code> to the evaluated value. Definitional transparency costs nothing; there's no delta-unfolding machinery because there's nothing to unfold — evaluation already substituted. The consequences for the prior (sharing!) are Chapter 10's climax.</p>
+  <p>And one construct exists precisely because of the infer/check split. <code>(the T e)</code> is a <strong>type ascription</strong>: check that <code>T</code> is a type, check <code>e</code> against it, and the whole term <em>infers</em> at <code>T</code>. It is the standard bidirectional mode-shift — the escape hatch that puts a checking-only spelling (a bare <code>lam</code>, a bare constructor) anywhere inference is demanded: a <code>let</code> value, an <code>elim</code> scrutinee, the head of an application. Evaluation erases it, so no ascription value exists and none ever appears in readback; it costs <code>1 + |T| + |e|</code> nodes — exactly the joint price of stating a type and a term, which Chapters 14 and 15 will meet again from the outside.</p>
 
   <div class="frame quiz" data-answer="2">
     <span class="frame-label">Checkpoint</span>
@@ -826,7 +828,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
   <h2 class="chapter-title">Description length</h2>
   <p class="chapter-lede">Every ordering needs a ruler. Warp's is brutally simple — one node per construct — and its integrity is defended in two places you might not expect.</p>
 
-  <p>"Simplest first" only means something once <em>simple</em> is a number. Warp's measure is <strong>description length</strong> (DL): count one for every syntactic construct in the term — every <code>lam</code>, <code>pi</code>, application, variable, universe, constructor, <code>let</code>, <code>elim</code>, and every piece of a <code>data</code> declaration. <span class="kern">kernel.py · count_nodes()</span>. That last clause matters: declarations are terms (Chapter 5), so a sampled datatype is priced by the same ruler as everything else — a type definition is not free context, it's part of the description.</p>
+  <p>"Simplest first" only means something once <em>simple</em> is a number. Warp's measure is <strong>description length</strong> (DL): count one for every syntactic construct in the term — every <code>lam</code>, <code>pi</code>, application, variable, universe, constructor, <code>let</code>, <code>the</code>, <code>elim</code>, and every piece of a <code>data</code> declaration. <span class="kern">kernel.py · count_nodes()</span>. That last clause matters: declarations are terms (Chapter 5), so a sampled datatype is priced by the same ruler as everything else — a type definition is not free context, it's part of the description.</p>
   <p>Why care so much about a node count? Because in a generator, <strong>the measure is the prior</strong>. Enumeration presents candidates in DL order; sampling (Chapter 13) draws with probability decaying geometrically in DL. Whatever the ruler undercounts becomes free and floods the output; whatever it overcounts vanishes. A simplicity prior is a claim about what "typical" data looks like, and Warp's claim is the minimum-description-length one: a program's weight should track the cost of writing it down.</p>
 
   <h3>Two places the ruler is defended</h3>
@@ -865,7 +867,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
       <button class="opt">6 — lam, two application nodes, and three variables</button>
       <button class="opt">5 — lam, one application, three variables</button>
     </div>
-    <div class="expl">Six: the lambda (1), the curried application <code>((add x0) x0)</code> contributing two <code>app</code> nodes (2), and the variables <code>add</code>, <code>x0</code>, <code>x0</code> (3). Library names are variables — one node — which is itself a prior decision: a rich <code>--use</code> vocabulary makes everything built from it cheaper. Chapter 15 turns that into a dataset-design knob.</div>
+    <div class="expl">Six: the lambda (1), the curried application <code>((add x0) x0)</code> contributing two <code>app</code> nodes (2), and the variables <code>add</code>, <code>x0</code>, <code>x0</code> (3). Library names are variables — one node — which is itself a prior decision: a rich <code>--use</code> vocabulary makes everything built from it cheaper. Chapter 16 turns that into a dataset-design knob.</div>
   </div>
 </section>
 
@@ -928,7 +930,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
     (zero =&gt; refl)))
            refl refl refl refl refl refl refl refl</div>
   <p>Read the skeleton, not the noise: induction on <code>x0</code> (the outer <code>elim</code>); a motive that is the goal with <code>k</code> abstracted — the inlined <code>add</code> is why it looks bulky; base case <code>refl</code> (at <code>zero</code>, computation takes over — Chapter 9's checkpoint); and a step case that <em>rewrites by the induction hypothesis</em> using a J-elimination (the inner <code>elim x4 … (refl =&gt; refl)</code>), a move nobody taught it. The tabulation row at the bottom is the proof <em>running</em>: at every input it computes to <code>refl</code>, as a proof-by-induction must. This proof's tree size is far above 17 — the DL discount is the motive rule making induction affordable, which is the entire point.</p>
-  <p>Note also what an honest engine does when a goal is false or out of reach: Chapter 4's <code>Empty</code> search returned <em>no inhabitants of size ≤ 9</em>. There is no "failed" state distinct from "not found at this budget" — semidecidability worn openly. Chapter 15 turns even that into a dataset feature (hard-negative mining by budget).</p>
+  <p>Note also what an honest engine does when a goal is false or out of reach: Chapter 4's <code>Empty</code> search returned <em>no inhabitants of size ≤ 9</em>. There is no "failed" state distinct from "not found at this budget" — semidecidability worn openly. Chapter 16 turns even that into a dataset feature (hard-negative mining by budget).</p>
 
   <div class="frame quiz" data-answer="0">
     <span class="frame-label">Checkpoint</span>
@@ -942,7 +944,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
   </div>
 
   <details class="exercise"><summary><span class="tag">Exercise 12.1</span>The free direction, priced</summary>
-    <p>Predict the DL of the least proof of <code>(pi (k Nat) (Id Nat (add 0 k) k))</code> — then run it. Answer: DL 2 — <code>(lam (x0) refl)</code>. One direction of a symmetric-looking fact costs 2, the other 17. Structural recursion has a grain; Chapter 15 exploits exactly this asymmetry to grade dataset difficulty.</p>
+    <p>Predict the DL of the least proof of <code>(pi (k Nat) (Id Nat (add 0 k) k))</code> — then run it. Answer: DL 2 — <code>(lam (x0) refl)</code>. One direction of a symmetric-looking fact costs 2, the other 17. Structural recursion has a grain; Chapter 16 exploits exactly this asymmetry to grade dataset difficulty.</p>
   </details>
   <details class="exercise"><summary><span class="tag">Exercise 12.2</span>Your first discovered theorem</summary>
     <p>Ask for <code>(pi (n Nat) (Id Nat (mul 1 n) n))</code> with <code>--use 'Nat'</code> and a generous <code>--max-size</code>. Before running, decide: is this the free direction or the induction direction? (Hint: <code>mul 1 n</code> unfolds to <code>add n (mul 0 n)</code> → <code>add n 0</code> — the <em>stuck</em> one. Expect induction.)</p>
@@ -1070,6 +1072,74 @@ goal: U0   (exposed: add, mul, Nat, Bool)
 <section class="chapter" id="ch15">
   <div class="chapter-band"></div>
   <p class="chapter-eyebrow">Part IV · The Loom · Chapter 15</p>
+  <h2 class="chapter-title">The loom in reverse</h2>
+  <p class="chapter-lede">Chapter 14 asked one type for every program. This chapter never asks: it builds programs out of programs and reads each type off the construction — and every equality it lands on is a theorem, arriving with its proof.</p>
+
+  <p>Every mode so far ran in one direction: a goal in hand, a search for inhabitants. The search is generate-and-check — most of what Chapter 11's productions propose at an <code>Id</code> goal dies on the index comparison, and a false equation consumes a full search at every size while yielding nothing. That cost is not waste, exactly; it's the price of <em>conditioning</em>. You chose the type, so the engine must pay to find out what lives there — or that nothing does.</p>
+  <p>Now recall Chapter 7's economics from the other side. Checking a <em>finished</em> term is cheap; only the search was expensive. So run construction in the direction where nothing can fail: start from the <code>--use</code> vocabulary as a table of (term, type) pairs, and grow the table by moves that only ever combine entries already known well-typed. Apply a table function to a table argument whose type matches its domain. Build a constructor from table fields. Eliminate a table scrutinee under a table motive. Each move <em>computes</em> its result type instead of requesting one, and the kernel re-checks every admitted pair, so work is proportional to pairs produced — there is no failed search to pay for. <span class="kern">generate.py · FTable</span></p>
+  <p>One obstacle stands in the way, and it is a familiar one. Chapter 7 put <code>lam</code> and <code>con</code> in checking mode: a bare lambda inhabits <em>every</em> <code>(-&gt; A A)</code>, so "build terms, infer their types" is undefined for half the grammar. The fix is not annotations at every binder — Chapter 10 would bill you for restating the type inside the term — it's the <strong>hypothesis mechanism</strong>: pick a domain <code>A</code> from the table's type entries, saturate a <em>sub-table</em> under a hypothesis <code>x : A</code>, and discharge each of its entries <code>b : B</code> to the pair <code>(lam (x) b) : (pi (x A) B)</code>. The chosen <code>A</code> lands in the pair — exactly where Chapter 14 kept it, outside the term. (When a single term does need its type inline, Chapter 7's <code>the</code> is the same annotation internalized, at the same price.) Motives for the elimination move arrive the same way: a discharged lambda into a universe is a motive-shaped entry, and the table doesn't know the difference.</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --forward 12 --use 'Nat,Bool,not' --forward-max 9</span>
+<span class="dim">#000</span> <span class="dim">[DL 3]</span>  false  :  Bool
+<span class="dim">#001</span> <span class="dim">[DL 3]</span>  true  :  Bool
+<span class="dim">#002</span> <span class="dim">[DL 3]</span>  0  :  Nat
+<span class="dim">#003</span> <span class="dim">[DL 3]</span>  Bool  :  U0
+<span class="dim">#004</span> <span class="dim">[DL 3]</span>  Nat  :  U0
+<span class="dim">#005</span> <span class="dim">[DL 3]</span>  U0  :  U1
+<span class="dim">#006</span> <span class="dim">[DL 4]</span>  1  :  Nat
+<span class="dim">#007</span> <span class="dim">[DL 5]</span>  not  :  (-&gt; Bool Bool)
+<span class="dim">#008</span> <span class="dim">[DL 5]</span>  (not false)  :  Bool
+<span class="dim">#009</span> <span class="dim">[DL 5]</span>  (not true)  :  Bool
+<span class="dim">#010</span> <span class="dim">[DL 5]</span>  2  :  Nat
+<span class="dim">#011</span> <span class="dim">[DL 5]</span>  (-&gt; Bool Bool)  :  U0</div>
+  <p>The ordering is <strong>joint DL</strong> — <code>1 + |type| + |term|</code>, Chapter 14's everything-pair measure to the node. That identity is the point: forward and backward are two ways of walking <em>one priced space</em>. The everything-pair walks it by querying (type first, term searched); the table walks it by construction (term first, type computed); the ruler is indifferent.</p>
+
+  <h3>Theorems from proofs</h3>
+  <p>Here is what the direction buys. Every table entry whose type is an <code>Id</code> is a theorem, and its term is the proof — not found, <em>caused</em>. <code>--theorems</code> filters the stream to exactly those:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --forward 30 --use 'Nat,add,Id' --forward-max 14 --forward-depth 1 --theorems</span>
+<span class="dim">#000</span> <span class="dim">[DL 9]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 0 0)</span>
+<span class="dim">#001</span> <span class="dim">[DL 11]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 1 1)</span>
+<span class="dim">#002</span> <span class="dim">[DL 13]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat (add 0 0) 0)</span>
+<span class="dim">#003</span> <span class="dim">[DL 13]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 0 (add 0 0))</span>
+<span class="dim">#004</span> <span class="dim">[DL 13]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 2 2)</span>
+(5 pairs within DL 14)</div>
+  <p>Read #002 the way the table made it. Nobody asked whether <code>add 0 0</code> equals <code>0</code>. An application chain minted the <em>type</em> <code>(Id Nat (add 0 0) 0)</code> as an ordinary table entry — <code>Id</code> applied to <code>Nat</code>, then to a spine, then to a numeral, each step a move — and the constructor move then noticed that <code>refl</code>'s index check passes there, because the evaluator computes <code>add 0 0</code> to <code>0</code> on the spot. The statement and its proof condensed out of the same saturation. Compare Chapter 12, where <code>add k 0 = k</code> was <em>found</em> by paying seventeen nodes of search at a goal someone chose: different economics in kind, not degree. The trade is symmetric and honest — forward cannot be pointed at a question. The types fall out; <code>--goal</code> and <code>--theorems</code> are filters on the stream, not questions put to it.</p>
+
+  <h3>Sampling the moves</h3>
+  <p>Chapter 13's sampler rejects and retries; a forward random walk barely knows how to fail. Pick a move, pick table entries for its slots, land a pair — the only "rejections" are duplicates and the DL cap, so nearly every step of work emits a new labeled datum, which is exactly the shape a dataset pipeline wants:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --forward-samples 6 --use 'Nat,Bool,not,add' --seed 3</span>
+<span class="dim">#000</span> <span class="dim">[DL 3]</span>  true  :  Bool
+<span class="dim">#001</span> <span class="dim">[DL 3]</span>  false  :  Bool
+<span class="dim">#002</span> <span class="dim">[DL 3]</span>  0  :  Nat
+<span class="dim">#003</span> <span class="dim">[DL 6]</span>  (lam (x0) x0)  :  (-&gt; U0 U0)
+<span class="dim">#004</span> <span class="dim">[DL 8]</span>  (lam (x0) not)  :  (-&gt; Nat (-&gt; Bool Bool))
+<span class="dim">#005</span> <span class="dim">[DL 5]</span>  (-&gt; Nat Bool)  :  U0</div>
+  <p>#003 is the polymorphic-flavored identity at <code>U0</code>, discharged from a sub-table under a <em>type</em> hypothesis; #004 dropped a library function under a binder. The walk visits indexed families more often than their numbers warrant (their constructors are the index-checked, theorem-bearing ones), and one distribution caveat is worth writing on the box: the walk samples <em>constructions</em>, not the DL prior — a pair reachable by many move sequences is drawn more often than Chapter 13's budget draw would give it. Filter, reweight, or use the exhaustive stream when the prior itself is the spec.</p>
+
+  <div class="aside"><span class="smallcaps">The duals, stated plainly</span><br>
+  Forward gives up conditioning and buys certainty of progress; backward gives up certainty and buys the right to ask. Three more asymmetries: forward never emits the spellings search never emits (beta-redexes, single-use <code>let</code>s — conversion duplicates, excluded by design on both sides); binder nesting is bounded by <code>--forward-depth</code>, since each binder is a sub-table; and one direction actually <em>widened</em> — the table happily eliminates a compound scrutinee like <code>(elim (not true) …)</code>, which Chapter 12's search never proposes (it only eliminates variables). Fresh <code>data</code> invention remains Chapter 13's monopoly: the table combines what exists; only the sampler at <code>U0</code> creates.</div>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Why can't forward mode skip the pair bookkeeping and simply infer the type of each term it builds — <code>(lam (x0) x0)</code> in, <code>(-&gt; Bool Bool)</code> out?</p>
+    <div class="opts">
+      <button class="opt">It could, but inference is exponential on lambdas</button>
+      <button class="opt">A bare lambda <em>has</em> no type of its own in Curry-style syntax — it checks against many; the table's pair records the choice that inference cannot make</button>
+      <button class="opt">It does; the pair display is cosmetic</button>
+    </div>
+    <div class="expl">Chapter 7's split, load-bearing at last: <code>lam</code> and <code>con</code> live in checking mode because no single answer exists to infer. Forward mode is possible <em>because</em> the pair carries the annotation the term deliberately lacks — the hypothesis mechanism chooses a domain, and the choice lands in the type coordinate. Internalize the same choice and you've written <code>(the T e)</code>: one construct, same price, same fact.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 15.1</span>A different algebra</summary>
+    <p>Swap the vocabulary: <code>--forward 10 --use 'Nat,mul,Id' --forward-max 14 --forward-depth 1 --theorems</code>. The <code>add</code> family is replaced by <code>mul</code> equations — including <code>(Id Nat (mul 1 0) 0)</code>, which is <em>not</em> a zero-case triviality: the evaluator runs <code>mul</code>'s recursion to check <code>refl</code>'s index. Every vocabulary induces its own theory; the table mines whichever it's given.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 15.2</span>Feel both directions</summary>
+    <p>Take one mined theorem, say <code>(Id Nat (add 0 0) 0)</code>, and run it backward: <code>--goal '(Id Nat (add 0 0) 0)' --enumerate 1 --use ''</code>. Instant — <em>one</em> conditioned question is cheap. Now imagine producing this chapter's stream backward: every candidate equation enumerated as a goal, most empty, each empty one paid for at every size. Conditioning is a tool you should have to ask for; that is why it's a flag here and the default everywhere else.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch16">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 16</p>
   <h2 class="chapter-title">Recipes for datasets</h2>
   <p class="chapter-lede">The engine assembled, cookbook-style: seven patterns for ordering up synthetic data, each a goal plus a handful of flags.</p>
 
@@ -1082,6 +1152,7 @@ goal: U0   (exposed: add, mul, Nat, Bool)
   <p><strong>5 · Witness-finding (search) data.</strong> <code>Sig</code> goals are constraint problems with certified solutions: <code>(Sig Nat (lam (n) (Id Nat (mul n n) 9)))</code> enumerates to <code>(pair 3 refl)</code> — puzzle in the goal, answer plus proof in the output. Compose <code>Sig</code>s for multi-part records (Exercise 14.2).</p>
   <p><strong>6 · Uninterpreted syntax at scale.</strong> Postulate a signature, sample the free algebra (Chapter 14). Because postulated constants never compute, every sample is pure structure — ideal for expression corpora, and <code>let</code>-sharing emerges naturally in samples (Chapter 10's 32-node specimen). Keep postulated equalities away from anything that must evaluate.</p>
   <p><strong>7 · Types-then-terms, hierarchically.</strong> The two-stage draw — <code>--goal U0 --samples N --inhabit K</code> — is a topic model: each sampled type is a "topic", its inhabitants the documents (Chapter 13). The exhaustive counterpart is Chapter 14's everything-pair when you need coverage guarantees instead of diversity. Between them: sample types, then <em>enumerate</em> each one's inhabitants by re-invoking with the sampled declaration pasted into <code>--goal</code>.</p>
+  <p><strong>8 · Theorem mining, forward.</strong> When the dataset is "true statements with certified proofs" and you don't care <em>which</em> truths, run the loom in reverse (Chapter 15): <code>--forward N --theorems</code> streams <code>Id</code>-typed pairs at cost proportional to output — no goal chosen, no empty types paid for. <code>--forward-samples</code> is the random-walk version for volume; <code>--goal</code> turns either into a conditioned filter. Pair it with recipe 4: backward search grades the difficulty of the statements forward mining discovered.</p>
 
   <div class="aside"><span class="smallcaps">What the labels are worth</span><br>
   Every pattern above inherits the kernel's guarantees: emissions typecheck (re-verified at the root — <span class="kern">generate.py · enumerate_goal()</span>), terminate (Chapter 6), and mean what their types say (Chapter 4's predicativity keeping empty types empty). That's the quiet economic argument for the whole design: the marginal cost of a <em>certified</em> label is zero, because certification is what the generator does to exist.</div>
@@ -1101,6 +1172,8 @@ goal: U0   (exposed: add, mul, Nat, Bool)
     | (e1 e2)                    application
     | (let (x e1) e2)            transparent definition; e1 inferred,
                                  x bound to e1's VALUE
+    | (the T e)                  type ascription: e checked at T,
+                                 inferable; erased at evaluation
     | (mu D)                     a datatype — a first-class term
     | (con c e …)                constructor application
     | (elim l e P cases)         the generic eliminator;
@@ -1121,6 +1194,7 @@ field ::= (x : A)                ordinary field (A any type term)
        | (pi (x A) B)            dependent function type
        | (lam (x y …) e)         curried lambda
        | (let (x e1) e2)         transparent definition
+       | (the T e)               type ascription
        | (con c e …)             constructor of any type in scope
        | (f a b …)               application
        | (data Name [((i T) …)] (c field … [-&gt; idx …]) …)
@@ -1134,7 +1208,7 @@ field ::= (x T)                  ordinary field
   <div class="chapter-band"></div>
   <p class="chapter-eyebrow">Appendix B</p>
   <h2 class="chapter-title">The typing rules, in prose</h2>
-  <p>Stated informally but completely; the code is the formal version. <strong>Inferable</strong>: variables (from context), <code>U l : U (l+1)</code>, Pi (both parts must be types; result universe is the max of theirs — predicative, no cumulativity), application (infer the function to a Pi, check the argument against the domain, substitute into the codomain), <code>let</code> (infer the bound term, bind its value, continue), <code>mu</code> (see below), <code>elim</code> (see below). <strong>Checkable only</strong>: <code>lam</code> against a Pi (bind, check body against instantiated codomain) and <code>con</code> against a fully applied datatype. Any inferable term checks by inferring and comparing with conversion — untyped NbE value comparison with eta for functions; datatypes compare by declaration identity plus closed-over values (generative).</p>
+  <p>Stated informally but completely; the code is the formal version. <strong>Inferable</strong>: variables (from context), <code>U l : U (l+1)</code>, Pi (both parts must be types; result universe is the max of theirs — predicative, no cumulativity), application (infer the function to a Pi, check the argument against the domain, substitute into the codomain), <code>let</code> (infer the bound term, bind its value, continue), <code>the</code> (check <code>T</code> to be a type, check <code>e</code> against it, synthesize <code>T</code> — the mode-shift from checking to inference, erased at evaluation), <code>mu</code> (see below), <code>elim</code> (see below). <strong>Checkable only</strong>: <code>lam</code> against a Pi (bind, check body against instantiated codomain) and <code>con</code> against a fully applied datatype — <code>(the T (lam …))</code> promotes either into inference position where one is needed (a <code>let</code> value, an <code>elim</code> scrutinee, the head of a spine). Any inferable term checks by inferring and comparing with conversion — untyped NbE value comparison with eta for functions; datatypes compare by declaration identity plus closed-over values (generative).</p>
   <p><strong>Declarations.</strong> <code>(mu D) : A₁ → … → Aₖ → U l</code> where <code>A₁…Aₖ</code> is the index telescope and <code>l</code> the maximum universe of index and field types. Each constructor's fields are a telescope (later types may use earlier fields); <code>rec</code> fields carry index terms; result indices are terms over the fields.</p>
   <p><strong>Constructors.</strong> To check <code>(con c e…)</code> against <code>D i₁ … iₖ</code>: find <code>c</code> in <code>D</code>, check fields left to right against their (dependently instantiated) types — <code>rec</code> fields against <code>D</code> at their declared indices — then evaluate the declared result indices and require each <em>definitionally equal</em> to the goal's. This one rule is why <code>refl</code> proves computations (Chapter 9) and why <code>Fin 3</code> has three elements (Chapter 8).</p>
   <p><strong>Eliminations.</strong> For <code>(elim l s P cases)</code>: infer <code>s</code> to a fully applied datatype <code>D ī</code>. The motive <code>P</code> must check against <code>(pi (indices…) (pi (x (D indices…)) (U l)))</code> — a function from the indices and the scrutinee to a type in <code>U l</code>. Each constructor needs one case, checked against: fields, each <code>rec</code> field followed by an induction hypothesis (the motive at that field), concluding in the motive at the constructor's result indices and the rebuilt constructor. The whole <code>elim</code> has type <code>P ī s</code>. Computation: on <code>(con c args…)</code>, apply <code>c</code>'s case to the fields, interleaving recursive eliminations after each <code>rec</code> field; on an unknown, freeze as neutral.</p>
@@ -1147,10 +1221,14 @@ field ::= (x T)                  ordinary field
   <h2 class="chapter-title">CLI reference</h2>
   <div class="tablewrap"><table>
     <tr><th>Flag</th><th>Meaning</th></tr>
-    <tr><td><code>--goal EXPR</code></td><td>the type to inhabit (required); any type, including <code>U0</code></td></tr>
+    <tr><td><code>--goal EXPR</code></td><td>the type to inhabit; any type, including <code>U0</code> (optional in forward modes, where it filters the stream)</td></tr>
     <tr><td><code>--enumerate N</code></td><td>first N inhabitants in description-length order (exhaustive)</td></tr>
     <tr><td><code>--samples N</code></td><td>N random inhabitants under the DL prior (rejection on ill-typedness/fuel)</td></tr>
     <tr><td><code>--inhabit K</code></td><td>with a universe goal: also sample K inhabitants of each sampled type</td></tr>
+    <tr><td><code>--forward N</code></td><td>first N (type, term) pairs grown in the <em>infer</em> direction, ordered by joint DL (1 + |type| + |term|)</td></tr>
+    <tr><td><code>--forward-samples N</code></td><td>random walk on the forward moves; every landed move is a new labeled pair</td></tr>
+    <tr><td><code>--forward-max / --forward-depth</code></td><td>forward joint-DL cap (default 12) / binder nesting depth (default 3)</td></tr>
+    <tr><td><code>--theorems</code></td><td>forward modes: keep only <code>Id</code>-typed pairs — each theorem with its proof</td></tr>
     <tr><td><code>--use NAMES</code></td><td>comma-separated prelude names exposed to the generator (default <code>add,mul,Nat,Bool</code>; <code>''</code> for nothing)</td></tr>
     <tr><td><code>--postulate NAME=TYPE</code></td><td>add an axiom (repeatable); auto-exposed; computes nothing</td></tr>
     <tr><td><code>--max-size N</code></td><td>DL budget for enumeration (default 11)</td></tr>
@@ -1190,7 +1268,7 @@ field ::= (x T)                  ordinary field
     <tr><td>Evaluation (NbE), application, the eliminator's computation</td><td>6, 7</td><td><code>kernel.py · eval_, vapp, velim</code></td></tr>
     <tr><td>Conversion (untyped value comparison, eta, generativity)</td><td>5, 7</td><td><code>kernel.py · conv</code></td></tr>
     <tr><td>Readback of values to syntax</td><td>7</td><td><code>kernel.py · quote, quote_desc</code></td></tr>
-    <tr><td>Bidirectional judgments; <code>con</code>'s index check</td><td>7, 8</td><td><code>kernel.py · infer, check</code></td></tr>
+    <tr><td>Bidirectional judgments; <code>con</code>'s index check; <code>the</code>'s mode-shift</td><td>7, 8</td><td><code>kernel.py · infer, check</code></td></tr>
     <tr><td>Declaration checking; elim typing; case types</td><td>5, 6</td><td><code>kernel.py · check_desc, infer_elim, case_type</code></td></tr>
     <tr><td>The ruler</td><td>10</td><td><code>kernel.py · count_nodes</code></td></tr>
     <tr><td>Enumeration core; productions per head</td><td>11</td><td><code>generate.py · _enum_at, enum_cons, enum_spines</code></td></tr>
@@ -1199,6 +1277,7 @@ field ::= (x T)                  ordinary field
     <tr><td>Sharing discipline for <code>let</code></td><td>10</td><td><code>generate.py · enum_lets, enum_neutrals, count_uses</code></td></tr>
     <tr><td>Sampler; fresh datatype invention</td><td>13</td><td><code>generate.py · sample_at, sample_kind, sample_desc</code></td></tr>
     <tr><td>Goal parsing; observation grids; dedup</td><td>2, 14</td><td><code>generate.py · parse_goal, observe, main</code></td></tr>
+    <tr><td>Forward construction: table, moves, binder discharge</td><td>15</td><td><code>generate.py · FTable, forward_enumerate, forward_sample</code></td></tr>
   </table></div>
 </section>
 
@@ -1207,11 +1286,13 @@ field ::= (x T)                  ordinary field
   <p class="chapter-eyebrow">Appendix F</p>
   <h2 class="chapter-title">Glossary</h2>
   <div class="tablewrap"><table>
+    <tr><td><strong>ascription (the)</strong></td><td><code>(the T e)</code>: check <code>e</code> at <code>T</code>, infer the whole at <code>T</code> — the mode-shift from checking to inference, erased at evaluation. Ch. 7</td></tr>
     <tr><td><strong>bidirectional checking</strong></td><td>splitting typing into <em>infer</em> (term → type) and <em>check</em> (term × type → yes/no) so lambdas and constructors need no annotations. Ch. 7</td></tr>
     <tr><td><strong>conversion / definitional equality</strong></td><td>the "same type?" relation the checker decides silently, by evaluating both sides. Ch. 7</td></tr>
     <tr><td><strong>dependent pair (Sig)</strong></td><td>a value plus a value whose type depends on the first; the type-theoretic "there exists". Ch. 8, 14</td></tr>
     <tr><td><strong>description length (DL)</strong></td><td>node count of a term; the measure behind both enumeration order and the sampling prior. Ch. 10</td></tr>
     <tr><td><strong>eliminator (elim)</strong></td><td>the one construct consuming data: case analysis + structural recursion + induction, directed by a motive. Ch. 6</td></tr>
+    <tr><td><strong>forward mode</strong></td><td>growing a table of (term, type) pairs by combining known-well-typed entries and computing each result type — construction instead of search. Ch. 15</td></tr>
     <tr><td><strong>generativity</strong></td><td>a datatype's identity is its declaration, not its text; two identical spellings are distinct types. Ch. 5</td></tr>
     <tr><td><strong>goal</strong></td><td>the type whose inhabitants are being generated; also the checking mode's input. Ch. 2, 7</td></tr>
     <tr><td><strong>index / indexed family</strong></td><td>value parameters of a datatype that constructors target selectively (<code>Vec</code>'s length, <code>Id</code>'s endpoint). Ch. 8</td></tr>

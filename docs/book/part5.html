@@ -119,6 +119,74 @@
 <section class="chapter" id="ch15">
   <div class="chapter-band"></div>
   <p class="chapter-eyebrow">Part IV · The Loom · Chapter 15</p>
+  <h2 class="chapter-title">The loom in reverse</h2>
+  <p class="chapter-lede">Chapter 14 asked one type for every program. This chapter never asks: it builds programs out of programs and reads each type off the construction — and every equality it lands on is a theorem, arriving with its proof.</p>
+
+  <p>Every mode so far ran in one direction: a goal in hand, a search for inhabitants. The search is generate-and-check — most of what Chapter 11's productions propose at an <code>Id</code> goal dies on the index comparison, and a false equation consumes a full search at every size while yielding nothing. That cost is not waste, exactly; it's the price of <em>conditioning</em>. You chose the type, so the engine must pay to find out what lives there — or that nothing does.</p>
+  <p>Now recall Chapter 7's economics from the other side. Checking a <em>finished</em> term is cheap; only the search was expensive. So run construction in the direction where nothing can fail: start from the <code>--use</code> vocabulary as a table of (term, type) pairs, and grow the table by moves that only ever combine entries already known well-typed. Apply a table function to a table argument whose type matches its domain. Build a constructor from table fields. Eliminate a table scrutinee under a table motive. Each move <em>computes</em> its result type instead of requesting one, and the kernel re-checks every admitted pair, so work is proportional to pairs produced — there is no failed search to pay for. <span class="kern">generate.py · FTable</span></p>
+  <p>One obstacle stands in the way, and it is a familiar one. Chapter 7 put <code>lam</code> and <code>con</code> in checking mode: a bare lambda inhabits <em>every</em> <code>(-&gt; A A)</code>, so "build terms, infer their types" is undefined for half the grammar. The fix is not annotations at every binder — Chapter 10 would bill you for restating the type inside the term — it's the <strong>hypothesis mechanism</strong>: pick a domain <code>A</code> from the table's type entries, saturate a <em>sub-table</em> under a hypothesis <code>x : A</code>, and discharge each of its entries <code>b : B</code> to the pair <code>(lam (x) b) : (pi (x A) B)</code>. The chosen <code>A</code> lands in the pair — exactly where Chapter 14 kept it, outside the term. (When a single term does need its type inline, Chapter 7's <code>the</code> is the same annotation internalized, at the same price.) Motives for the elimination move arrive the same way: a discharged lambda into a universe is a motive-shaped entry, and the table doesn't know the difference.</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --forward 12 --use 'Nat,Bool,not' --forward-max 9</span>
+<span class="dim">#000</span> <span class="dim">[DL 3]</span>  false  :  Bool
+<span class="dim">#001</span> <span class="dim">[DL 3]</span>  true  :  Bool
+<span class="dim">#002</span> <span class="dim">[DL 3]</span>  0  :  Nat
+<span class="dim">#003</span> <span class="dim">[DL 3]</span>  Bool  :  U0
+<span class="dim">#004</span> <span class="dim">[DL 3]</span>  Nat  :  U0
+<span class="dim">#005</span> <span class="dim">[DL 3]</span>  U0  :  U1
+<span class="dim">#006</span> <span class="dim">[DL 4]</span>  1  :  Nat
+<span class="dim">#007</span> <span class="dim">[DL 5]</span>  not  :  (-&gt; Bool Bool)
+<span class="dim">#008</span> <span class="dim">[DL 5]</span>  (not false)  :  Bool
+<span class="dim">#009</span> <span class="dim">[DL 5]</span>  (not true)  :  Bool
+<span class="dim">#010</span> <span class="dim">[DL 5]</span>  2  :  Nat
+<span class="dim">#011</span> <span class="dim">[DL 5]</span>  (-&gt; Bool Bool)  :  U0</div>
+  <p>The ordering is <strong>joint DL</strong> — <code>1 + |type| + |term|</code>, Chapter 14's everything-pair measure to the node. That identity is the point: forward and backward are two ways of walking <em>one priced space</em>. The everything-pair walks it by querying (type first, term searched); the table walks it by construction (term first, type computed); the ruler is indifferent.</p>
+
+  <h3>Theorems from proofs</h3>
+  <p>Here is what the direction buys. Every table entry whose type is an <code>Id</code> is a theorem, and its term is the proof — not found, <em>caused</em>. <code>--theorems</code> filters the stream to exactly those:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --forward 30 --use 'Nat,add,Id' --forward-max 14 --forward-depth 1 --theorems</span>
+<span class="dim">#000</span> <span class="dim">[DL 9]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 0 0)</span>
+<span class="dim">#001</span> <span class="dim">[DL 11]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 1 1)</span>
+<span class="dim">#002</span> <span class="dim">[DL 13]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat (add 0 0) 0)</span>
+<span class="dim">#003</span> <span class="dim">[DL 13]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 0 (add 0 0))</span>
+<span class="dim">#004</span> <span class="dim">[DL 13]</span>  refl  :  <span style="color:var(--term-accent)">(Id Nat 2 2)</span>
+(5 pairs within DL 14)</div>
+  <p>Read #002 the way the table made it. Nobody asked whether <code>add 0 0</code> equals <code>0</code>. An application chain minted the <em>type</em> <code>(Id Nat (add 0 0) 0)</code> as an ordinary table entry — <code>Id</code> applied to <code>Nat</code>, then to a spine, then to a numeral, each step a move — and the constructor move then noticed that <code>refl</code>'s index check passes there, because the evaluator computes <code>add 0 0</code> to <code>0</code> on the spot. The statement and its proof condensed out of the same saturation. Compare Chapter 12, where <code>add k 0 = k</code> was <em>found</em> by paying seventeen nodes of search at a goal someone chose: different economics in kind, not degree. The trade is symmetric and honest — forward cannot be pointed at a question. The types fall out; <code>--goal</code> and <code>--theorems</code> are filters on the stream, not questions put to it.</p>
+
+  <h3>Sampling the moves</h3>
+  <p>Chapter 13's sampler rejects and retries; a forward random walk barely knows how to fail. Pick a move, pick table entries for its slots, land a pair — the only "rejections" are duplicates and the DL cap, so nearly every step of work emits a new labeled datum, which is exactly the shape a dataset pipeline wants:</p>
+  <div class="term"><span class="cmd">$ python3 generate.py --forward-samples 6 --use 'Nat,Bool,not,add' --seed 3</span>
+<span class="dim">#000</span> <span class="dim">[DL 3]</span>  true  :  Bool
+<span class="dim">#001</span> <span class="dim">[DL 3]</span>  false  :  Bool
+<span class="dim">#002</span> <span class="dim">[DL 3]</span>  0  :  Nat
+<span class="dim">#003</span> <span class="dim">[DL 6]</span>  (lam (x0) x0)  :  (-&gt; U0 U0)
+<span class="dim">#004</span> <span class="dim">[DL 8]</span>  (lam (x0) not)  :  (-&gt; Nat (-&gt; Bool Bool))
+<span class="dim">#005</span> <span class="dim">[DL 5]</span>  (-&gt; Nat Bool)  :  U0</div>
+  <p>#003 is the polymorphic-flavored identity at <code>U0</code>, discharged from a sub-table under a <em>type</em> hypothesis; #004 dropped a library function under a binder. The walk visits indexed families more often than their numbers warrant (their constructors are the index-checked, theorem-bearing ones), and one distribution caveat is worth writing on the box: the walk samples <em>constructions</em>, not the DL prior — a pair reachable by many move sequences is drawn more often than Chapter 13's budget draw would give it. Filter, reweight, or use the exhaustive stream when the prior itself is the spec.</p>
+
+  <div class="aside"><span class="smallcaps">The duals, stated plainly</span><br>
+  Forward gives up conditioning and buys certainty of progress; backward gives up certainty and buys the right to ask. Three more asymmetries: forward never emits the spellings search never emits (beta-redexes, single-use <code>let</code>s — conversion duplicates, excluded by design on both sides); binder nesting is bounded by <code>--forward-depth</code>, since each binder is a sub-table; and one direction actually <em>widened</em> — the table happily eliminates a compound scrutinee like <code>(elim (not true) …)</code>, which Chapter 12's search never proposes (it only eliminates variables). Fresh <code>data</code> invention remains Chapter 13's monopoly: the table combines what exists; only the sampler at <code>U0</code> creates.</div>
+
+  <div class="frame quiz" data-answer="1">
+    <span class="frame-label">Checkpoint</span>
+    <p class="q">Why can't forward mode skip the pair bookkeeping and simply infer the type of each term it builds — <code>(lam (x0) x0)</code> in, <code>(-&gt; Bool Bool)</code> out?</p>
+    <div class="opts">
+      <button class="opt">It could, but inference is exponential on lambdas</button>
+      <button class="opt">A bare lambda <em>has</em> no type of its own in Curry-style syntax — it checks against many; the table's pair records the choice that inference cannot make</button>
+      <button class="opt">It does; the pair display is cosmetic</button>
+    </div>
+    <div class="expl">Chapter 7's split, load-bearing at last: <code>lam</code> and <code>con</code> live in checking mode because no single answer exists to infer. Forward mode is possible <em>because</em> the pair carries the annotation the term deliberately lacks — the hypothesis mechanism chooses a domain, and the choice lands in the type coordinate. Internalize the same choice and you've written <code>(the T e)</code>: one construct, same price, same fact.</div>
+  </div>
+
+  <details class="exercise"><summary><span class="tag">Exercise 15.1</span>A different algebra</summary>
+    <p>Swap the vocabulary: <code>--forward 10 --use 'Nat,mul,Id' --forward-max 14 --forward-depth 1 --theorems</code>. The <code>add</code> family is replaced by <code>mul</code> equations — including <code>(Id Nat (mul 1 0) 0)</code>, which is <em>not</em> a zero-case triviality: the evaluator runs <code>mul</code>'s recursion to check <code>refl</code>'s index. Every vocabulary induces its own theory; the table mines whichever it's given.</p>
+  </details>
+  <details class="exercise"><summary><span class="tag">Exercise 15.2</span>Feel both directions</summary>
+    <p>Take one mined theorem, say <code>(Id Nat (add 0 0) 0)</code>, and run it backward: <code>--goal '(Id Nat (add 0 0) 0)' --enumerate 1 --use ''</code>. Instant — <em>one</em> conditioned question is cheap. Now imagine producing this chapter's stream backward: every candidate equation enumerated as a goal, most empty, each empty one paid for at every size. Conditioning is a tool you should have to ask for; that is why it's a flag here and the default everywhere else.</p>
+  </details>
+</section>
+
+<section class="chapter" id="ch16">
+  <div class="chapter-band"></div>
+  <p class="chapter-eyebrow">Part IV · The Loom · Chapter 16</p>
   <h2 class="chapter-title">Recipes for datasets</h2>
   <p class="chapter-lede">The engine assembled, cookbook-style: seven patterns for ordering up synthetic data, each a goal plus a handful of flags.</p>
 
@@ -131,6 +199,7 @@
   <p><strong>5 · Witness-finding (search) data.</strong> <code>Sig</code> goals are constraint problems with certified solutions: <code>(Sig Nat (lam (n) (Id Nat (mul n n) 9)))</code> enumerates to <code>(pair 3 refl)</code> — puzzle in the goal, answer plus proof in the output. Compose <code>Sig</code>s for multi-part records (Exercise 14.2).</p>
   <p><strong>6 · Uninterpreted syntax at scale.</strong> Postulate a signature, sample the free algebra (Chapter 14). Because postulated constants never compute, every sample is pure structure — ideal for expression corpora, and <code>let</code>-sharing emerges naturally in samples (Chapter 10's 32-node specimen). Keep postulated equalities away from anything that must evaluate.</p>
   <p><strong>7 · Types-then-terms, hierarchically.</strong> The two-stage draw — <code>--goal U0 --samples N --inhabit K</code> — is a topic model: each sampled type is a "topic", its inhabitants the documents (Chapter 13). The exhaustive counterpart is Chapter 14's everything-pair when you need coverage guarantees instead of diversity. Between them: sample types, then <em>enumerate</em> each one's inhabitants by re-invoking with the sampled declaration pasted into <code>--goal</code>.</p>
+  <p><strong>8 · Theorem mining, forward.</strong> When the dataset is "true statements with certified proofs" and you don't care <em>which</em> truths, run the loom in reverse (Chapter 15): <code>--forward N --theorems</code> streams <code>Id</code>-typed pairs at cost proportional to output — no goal chosen, no empty types paid for. <code>--forward-samples</code> is the random-walk version for volume; <code>--goal</code> turns either into a conditioned filter. Pair it with recipe 4: backward search grades the difficulty of the statements forward mining discovered.</p>
 
   <div class="aside"><span class="smallcaps">What the labels are worth</span><br>
   Every pattern above inherits the kernel's guarantees: emissions typecheck (re-verified at the root — <span class="kern">generate.py · enumerate_goal()</span>), terminate (Chapter 6), and mean what their types say (Chapter 4's predicativity keeping empty types empty). That's the quiet economic argument for the whole design: the marginal cost of a <em>certified</em> label is zero, because certification is what the generator does to exist.</div>

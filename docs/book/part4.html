@@ -4,7 +4,7 @@
   <h2 class="chapter-title">Description length</h2>
   <p class="chapter-lede">Every ordering needs a ruler. Warp's is brutally simple — one node per construct — and its integrity is defended in two places you might not expect.</p>
 
-  <p>"Simplest first" only means something once <em>simple</em> is a number. Warp's measure is <strong>description length</strong> (DL): count one for every syntactic construct in the term — every <code>lam</code>, <code>pi</code>, application, variable, universe, constructor, <code>let</code>, <code>elim</code>, and every piece of a <code>data</code> declaration. <span class="kern">kernel.py · count_nodes()</span>. That last clause matters: declarations are terms (Chapter 5), so a sampled datatype is priced by the same ruler as everything else — a type definition is not free context, it's part of the description.</p>
+  <p>"Simplest first" only means something once <em>simple</em> is a number. Warp's measure is <strong>description length</strong> (DL): count one for every syntactic construct in the term — every <code>lam</code>, <code>pi</code>, application, variable, universe, constructor, <code>let</code>, <code>the</code>, <code>elim</code>, and every piece of a <code>data</code> declaration. <span class="kern">kernel.py · count_nodes()</span>. That last clause matters: declarations are terms (Chapter 5), so a sampled datatype is priced by the same ruler as everything else — a type definition is not free context, it's part of the description.</p>
   <p>Why care so much about a node count? Because in a generator, <strong>the measure is the prior</strong>. Enumeration presents candidates in DL order; sampling (Chapter 13) draws with probability decaying geometrically in DL. Whatever the ruler undercounts becomes free and floods the output; whatever it overcounts vanishes. A simplicity prior is a claim about what "typical" data looks like, and Warp's claim is the minimum-description-length one: a program's weight should track the cost of writing it down.</p>
 
   <h3>Two places the ruler is defended</h3>
@@ -43,7 +43,7 @@
       <button class="opt">6 — lam, two application nodes, and three variables</button>
       <button class="opt">5 — lam, one application, three variables</button>
     </div>
-    <div class="expl">Six: the lambda (1), the curried application <code>((add x0) x0)</code> contributing two <code>app</code> nodes (2), and the variables <code>add</code>, <code>x0</code>, <code>x0</code> (3). Library names are variables — one node — which is itself a prior decision: a rich <code>--use</code> vocabulary makes everything built from it cheaper. Chapter 15 turns that into a dataset-design knob.</div>
+    <div class="expl">Six: the lambda (1), the curried application <code>((add x0) x0)</code> contributing two <code>app</code> nodes (2), and the variables <code>add</code>, <code>x0</code>, <code>x0</code> (3). Library names are variables — one node — which is itself a prior decision: a rich <code>--use</code> vocabulary makes everything built from it cheaper. Chapter 16 turns that into a dataset-design knob.</div>
   </div>
 </section>
 
@@ -106,7 +106,7 @@
     (zero =&gt; refl)))
            refl refl refl refl refl refl refl refl</div>
   <p>Read the skeleton, not the noise: induction on <code>x0</code> (the outer <code>elim</code>); a motive that is the goal with <code>k</code> abstracted — the inlined <code>add</code> is why it looks bulky; base case <code>refl</code> (at <code>zero</code>, computation takes over — Chapter 9's checkpoint); and a step case that <em>rewrites by the induction hypothesis</em> using a J-elimination (the inner <code>elim x4 … (refl =&gt; refl)</code>), a move nobody taught it. The tabulation row at the bottom is the proof <em>running</em>: at every input it computes to <code>refl</code>, as a proof-by-induction must. This proof's tree size is far above 17 — the DL discount is the motive rule making induction affordable, which is the entire point.</p>
-  <p>Note also what an honest engine does when a goal is false or out of reach: Chapter 4's <code>Empty</code> search returned <em>no inhabitants of size ≤ 9</em>. There is no "failed" state distinct from "not found at this budget" — semidecidability worn openly. Chapter 15 turns even that into a dataset feature (hard-negative mining by budget).</p>
+  <p>Note also what an honest engine does when a goal is false or out of reach: Chapter 4's <code>Empty</code> search returned <em>no inhabitants of size ≤ 9</em>. There is no "failed" state distinct from "not found at this budget" — semidecidability worn openly. Chapter 16 turns even that into a dataset feature (hard-negative mining by budget).</p>
 
   <div class="frame quiz" data-answer="0">
     <span class="frame-label">Checkpoint</span>
@@ -120,7 +120,7 @@
   </div>
 
   <details class="exercise"><summary><span class="tag">Exercise 12.1</span>The free direction, priced</summary>
-    <p>Predict the DL of the least proof of <code>(pi (k Nat) (Id Nat (add 0 k) k))</code> — then run it. Answer: DL 2 — <code>(lam (x0) refl)</code>. One direction of a symmetric-looking fact costs 2, the other 17. Structural recursion has a grain; Chapter 15 exploits exactly this asymmetry to grade dataset difficulty.</p>
+    <p>Predict the DL of the least proof of <code>(pi (k Nat) (Id Nat (add 0 k) k))</code> — then run it. Answer: DL 2 — <code>(lam (x0) refl)</code>. One direction of a symmetric-looking fact costs 2, the other 17. Structural recursion has a grain; Chapter 16 exploits exactly this asymmetry to grade dataset difficulty.</p>
   </details>
   <details class="exercise"><summary><span class="tag">Exercise 12.2</span>Your first discovered theorem</summary>
     <p>Ask for <code>(pi (n Nat) (Id Nat (mul 1 n) n))</code> with <code>--use 'Nat'</code> and a generous <code>--max-size</code>. Before running, decide: is this the free direction or the induction direction? (Hint: <code>mul 1 n</code> unfolds to <code>add n (mul 0 n)</code> → <code>add n 0</code> — the <em>stuck</em> one. Expect induction.)</p>
