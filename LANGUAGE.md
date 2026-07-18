@@ -41,8 +41,9 @@ Types are terms; there is no separate type grammar.
                                    inferable; erased at evaluation
         | (mu D)                   a datatype — a first-class term
         | (con c e ...)            constructor application
-        | (elim l e P cases)       the generic dependent eliminator;
-                                   l is the motive's target universe
+        | (elim e P cases)         the generic dependent eliminator;
+                                   the motive's target universe is
+                                   derived from P, never written
 
 A data declaration `D` consists of a name, an index telescope, and a
 list of constructors, each a telescope of fields and a vector of result
@@ -78,11 +79,16 @@ terms over the fields. That is the entire data mechanism.
   `refl : Id A a a` exists at exactly the definitionally equal
   endpoints — Id is a library type and J is its induction principle,
   with the right computation rule, because `refl` is a `con`.
-- `(elim l s P cases)`: `s`'s type must be a fully applied datatype;
+- `(elim s P cases)`: `s`'s type must be a fully applied datatype;
   the motive `P` abstracts the indices and the scrutinee and lands in
-  `U l`; each case abstracts the constructor's fields with an induction
-  hypothesis following every recursive field, and returns the motive at
-  the constructor's result indices and the rebuilt constructor.
+  some universe `U l`, with `l` *derived* from `P` (peel its lams
+  through the index-and-scrutinee telescope, whose types are known
+  from `s`'s datatype, and infer what remains) rather than annotated
+  -- the level is recoverable, so the term never stores it and the
+  printed syntax round-trips completely; each case abstracts the
+  constructor's fields with an induction hypothesis following every
+  recursive field, and returns the motive at the constructor's result
+  indices and the rebuilt constructor.
 - `(let (x e1) e2)`: `e1` is inferred (so a bare `lam` or `con` cannot
   be bound — bound values are spines and other inferable terms) and `x`
   is bound to `e1`'s **value**, not a fresh neutral. Definitional

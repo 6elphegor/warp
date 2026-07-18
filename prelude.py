@@ -84,8 +84,8 @@ def nat(n):
     return t
 
 
-def elim(scrut, motive, cases, level=0):
-    return ('elim', level, scrut, motive, cases)
+def elim(scrut, motive, cases):
+    return ('elim', scrut, motive, cases)
 
 
 # --- ground zero: finite types ---------------------------------------------

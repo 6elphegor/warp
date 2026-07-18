@@ -9,7 +9,11 @@ machinery is proof search: indexed constructors are generated and their
 result indices checked definitionally (generate-and-check), so theorem
 goals are exactly as slow as they deserve to be. At a universe goal the
 sampler emits *types*, including fresh data declarations -- datatype
-declarations are terms, so the MDL prior extends to them.
+declarations are terms, so the MDL prior extends to them. Declaration
+parts are themselves sampled through the term sampler (indexed
+families, indexed rec fields, dependent fields, result indices);
+an indexed family types at index -> U0, so it arrives applied to
+sampled indices.
 
 Eliminations carry real dependent motives. Candidate motives are
 synthesized by abstracting occurrences of the scrutinee and its indices
@@ -37,6 +41,10 @@ rather than being chosen (--goal and --theorems filter the stream).
                     direction, ordered by joint DL (1 + |type| + |term|)
     --forward-samples N   random forward walk; every landed move is a
                     new labeled pair
+    --respell P     sampled modes: probability a pair is re-spelled
+                    through the erased syntax -- ascriptions, single-use
+                    lets, redexes under ascribed lambdas (respell.py) --
+                    and kernel re-checked before printing
 
 Description length is one node per construct (count_nodes in kernel.py);
 numerals are constructor trees and cost what unary costs -- positional
@@ -60,12 +68,24 @@ from kernel import (check, infer, infer_type, eval_, vapp, vapps, capply,
                     register_data, DATA_REGISTRY, desc_fvs)
 import prelude
 from prelude import nat
+from respell import respell
 
 set_fuel(10 ** 9)
 
 
 class Fail(Exception):
     pass
+
+
+class Exhausted(Exception):
+    """Per-attempt step budget spent. Deliberately not caught by the
+    retry loops inside sample_at, so one hopeless descent (e.g. an
+    indexed family whose result indices keep failing conv after full
+    field construction) aborts the whole attempt instead of cascading
+    8-way retries at every recursion level."""
+
+
+STEPS = [10 ** 9]
 
 
 def safe_conv(a, b, l):
@@ -233,9 +253,9 @@ def replace_sub(t, pairs):
     if tag in ('con', 'con*'):
         return (tag, t[1], [replace_sub(a, pairs) for a in t[2]]) + t[3:]
     if tag == 'elim':
-        return ('elim', t[1], replace_sub(t[2], pairs),
-                replace_sub(t[3], pairs),
-                {k: replace_sub(c, pairs) for k, c in t[4].items()})
+        return ('elim', replace_sub(t[1], pairs),
+                replace_sub(t[2], pairs),
+                {k: replace_sub(c, pairs) for k, c in t[3].items()})
     return t  # mu: leave declarations alone
 
 
@@ -313,8 +333,8 @@ def count_uses(t, x):
     if tag in ('con', 'con*'):
         return sum(count_uses(a, x) for a in t[2])
     if tag == 'elim':
-        return (count_uses(t[2], x) + count_uses(t[3], x)
-                + sum(count_uses(c, x) for c in t[4].values()))
+        return (count_uses(t[1], x) + count_uses(t[2], x)
+                + sum(count_uses(c, x) for c in t[3].values()))
     if tag == 'mu':
         d, n = t[1], 0
         bound = False
@@ -523,7 +543,7 @@ def enum_elims(sc, goal, size):
                                            acc + [(tag, c)])
 
             for cs in gocases(0, size - 2 - charge, []):
-                yield ('elim', glev, ('var', nm), mt, cs)
+                yield ('elim', ('var', nm), mt, cs)
 
 
 def enum_neutrals(sc, size):
@@ -612,23 +632,47 @@ DESC_N = [0]
 
 
 def sample_desc(sc, rng):
+    """A fresh declaration with its parts drawn through the term
+    sampler itself: index and field types are sampled type goals
+    (fields in the scope extended by earlier fields, so dependent
+    fields arise), and rec targets / result indices are sampled terms
+    at the index type over those fields -- sample_at's variable bias
+    lands them on the fields, which is where the index-checked
+    (theorem-bearing) constructors live. At most one index, so the
+    telescope is never dependent. Returns (('mu', d), index type
+    values); an indexed desc types at index -> U0, so a U0 caller
+    must apply it (sample_kind does)."""
     DESC_N[0] += 1
-    bases = [nm for nm, tv in sc.vars if safe_conv(tv, ('VU', 0), sc.l)]
+    indices, ivs = [], []
+    if rng.random() < 0.4:
+        iT = sample_at(sc, ('VU', 0), 2, rng)
+        indices.append(('i0', iT))
+        ivs.append(eval_arg(sc, iT, ('VU', 0)))
     cons = []
     ncons = 1 + (rng.random() < 0.75) + (rng.random() < 0.3)
     for ci in range(ncons):
-        fields = []
+        fsc, fields = sc, []
         nf = rng.choice([0, 0, 1, 1, 2])
         for fi in range(nf):
             if ci > 0 and rng.random() < 0.45:
-                fields.append(('rec', f'r{fi}', []))
-            elif bases:
-                fields.append(('arg', f'a{fi}', ('var', rng.choice(bases))))
-        cons.append((f'c{ci}', fields, []))
-    return ('mu', {'name': f'T{DESC_N[0]}', 'indices': [], 'cons': cons})
+                fields.append(('rec', f'r{fi}',
+                               [sample_at(fsc, iv, 2, rng)
+                                for iv in ivs]))
+            else:
+                T = sample_at(fsc, ('VU', 0), 3, rng)
+                Tv = eval_arg(fsc, T, ('VU', 0))
+                fields.append(('arg', f'a{fi}', T))
+                fsc, _ = fsc.bind(f'a{fi}', Tv)
+        cons.append((f'c{ci}', fields,
+                     [sample_at(fsc, iv, 3, rng) for iv in ivs]))
+    return (('mu', {'name': f'T{DESC_N[0]}', 'indices': indices,
+                    'cons': cons}), ivs)
 
 
 def sample_at(sc, goal, budget, rng, depth=0):
+    STEPS[0] -= 1
+    if STEPS[0] < 0:
+        raise Exhausted()
     if depth > 40:
         raise Fail()
     if goal[0] == 'VPi':
@@ -648,8 +692,12 @@ def sample_at(sc, goal, budget, rng, depth=0):
     if goal[0] == 'VU':
         if goal[1] >= 1:
             opts.append((('u',), 0.2))
-        opts.append((('pi',), 0.7))
-        opts.append((('data',), 0.9))
+        if budget >= 3:  # a pi is never cheaper than 3 nodes
+            opts.append((('pi',), 0.7))
+        if goal[1] == 0 and budget >= 4:
+            # sample_desc's declarations live in U0; the budget gate
+            # keeps descs out of their own sampled field types
+            opts.append((('data',), 0.9))
     if budget >= 3 and any(tv[0] == 'VPi' for _, tv in sc.vars):
         opts.append((('spine',), 1.2))
     if budget >= 7 and any(tv[0] == 'VPi' for _, tv in sc.vars):
@@ -683,7 +731,9 @@ def sample_kind(sc, goal, budget, rng, depth, kind, match_vars):
                        rng, depth + 1)
         return ('pi', x, dA, dB)
     if kind == 'data':
-        t = sample_desc(sc, rng)
+        t, ivs = sample_desc(sc, rng)
+        for iv in ivs:   # indexed families arrive applied
+            t = ('app', t, sample_at(sc, iv, 3, rng, depth + 1))
         check(sc.ctx, sc.env, sc.l, t, goal)
         return t
     if kind == 'con':
@@ -772,7 +822,7 @@ def sample_kind(sc, goal, budget, rng, depth, kind, match_vars):
         for tag, fields, res in d['cons']:
             ct = case_type(denv, selfB, Pv, tag, fields, res)
             cases[tag] = sample_at(sc, ct, share, rng, depth + 1)
-        return ('elim', glev, ('var', nm), mt, cases)
+        return ('elim', ('var', nm), mt, cases)
     raise Fail()
 
 
@@ -780,11 +830,12 @@ def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
     for _ in range(tries):
         budget = min(min_budget + int(rng.expovariate(1.0 / tau)),
                      max_budget)
+        STEPS[0] = 4000
         try:
             t = sample_at(sc, goal, budget, rng)
             et = check(sc.ctx, sc.env, sc.l, t, goal)
             return t, et
-        except (Fail, TypeErr, OutOfFuel, RecursionError):
+        except (Fail, Exhausted, TypeErr, OutOfFuel, RecursionError):
             continue
     raise RuntimeError('no sample found in tries')
 
@@ -803,6 +854,8 @@ def sample_goal(sc, goal, rng, min_budget, tau, max_budget, tries=4000):
 # ---------------------------------------------------------------------------
 
 FEntry = namedtuple('FEntry', 't et tv v qT dl nkey domkey')
+
+CAPPED = object()   # add() verdict: rejected only by the DL cap
 
 
 def terminal_level(tv, l):
@@ -834,12 +887,18 @@ class FTable:
     Candidates are selected by normal-form type key (NbE readback is
     canonical for convertible values, minus function eta on stuck
     components), and the kernel re-check at add() is the authority on
-    every admitted pair."""
+    every admitted pair.
+
+    Cap rejections are cap-tagged rather than cached outright, so the
+    cap may be raised (raise_cap) and the closure resumed losslessly;
+    stream() yields each entry as it is admitted."""
 
     def __init__(self, sc, max_dl, depth):
         self.sc, self.max_dl, self.depth = sc, max_dl, depth
         self.entries, self.seen = [], set()
         self.subs, self.tried = {}, set()
+        self.emitted = 0    # stream() cursor into entries
+        self.stale = False  # cap raised since last close
         self.by_type = {}   # normal-form type string -> [entry index]
         for nm, tv in sc.vars:
             self.add(('var', nm), tv)
@@ -859,10 +918,13 @@ class FTable:
             return None
         if key in self.seen:
             return None
-        self.seen.add(key)
+        if (key, self.max_dl) in self.seen:
+            return CAPPED
         dl = 1 + count_nodes(qT) + count_nodes(t)
         if dl > self.max_dl:
-            return None
+            self.seen.add((key, self.max_dl))
+            return CAPPED
+        self.seen.add(key)
         try:
             et = check(self.sc.ctx, self.sc.env, self.sc.l, t, tv)
             v = eval_(et, self.sc.env)
@@ -882,6 +944,15 @@ class FTable:
         except (TypeErr, OutOfFuel):
             return []
         return self.by_type.get(key, [])
+
+    def _fresh_move(self, mk):
+        return (mk not in self.tried
+                and (mk, self.max_dl) not in self.tried)
+
+    def _mark_move(self, mk, r):
+        """Permanent outcomes are cached outright; cap rejections are
+        cap-tagged so a raised cap retries the move."""
+        self.tried.add((mk, self.max_dl) if r is CAPPED else mk)
 
     # -- moves ------------------------------------------------------------
 
@@ -907,17 +978,18 @@ class FTable:
         def go(tag, fields, res, i, fe, args, picks):
             if i == len(fields):
                 leaf = ('c', ti, tag, picks)
-                if leaf in self.tried:
+                if not self._fresh_move(leaf):
                     return
-                self.tried.add(leaf)
+                ne = None
                 try:
                     if all(safe_conv(eval_(r, fe), g, self.sc.l)
                            for g, r in zip(idx, res)):
                         ne = self.add(('con', tag, args), e.v, qT=e.t)
-                        if ne:
-                            yield ne
                 except (TypeErr, OutOfFuel):
                     pass
+                self._mark_move(leaf, ne)
+                if ne and ne is not CAPPED:
+                    yield ne
                 return
             f = fields[i]
             try:
@@ -966,7 +1038,10 @@ class FTable:
     def _sub(self, di, close):
         """The hypothesis sub-table for domain entry di (or None)."""
         if di in self.subs:
-            return self.subs[di]
+            s = self.subs[di]
+            if close and s and s[2].stale:
+                s[2].close()   # a raised cap reopened the sub-table
+            return s
         dome = self.entries[di]
         sub_max = self.max_dl - 2 - count_nodes(dome.t)
         if self.depth <= 0 or dome.tv[0] != 'VU' or sub_max < 3:
@@ -1045,11 +1120,11 @@ class FTable:
         def go(i, acc, picks):
             if i == len(ctypes):
                 leaf = ('el', si, mi, picks)
-                if leaf in self.tried:
+                if not self._fresh_move(leaf):
                     return
-                self.tried.add(leaf)
-                ne = self.add(('elim', glev, s.t, m.t, dict(acc)), rTv)
-                if ne:
+                ne = self.add(('elim', s.t, m.t, dict(acc)), rTv)
+                self._mark_move(leaf, ne)
+                if ne and ne is not CAPPED:
                     yield ne
                 return
             tag, ct = ctypes[i]
@@ -1071,12 +1146,28 @@ class FTable:
             if not cs:
                 return None
             cases[tag] = self.entries[cs[rng.randrange(len(cs))]].t
-        return self.add(('elim', glev, s.t, m.t, cases), rTv)
+        return self.add(('elim', s.t, m.t, cases), rTv)
 
     # -- drivers ----------------------------------------------------------
 
     def close(self):
         """Saturate to a fixpoint under the DL cap."""
+        for _ in self.stream():
+            pass
+        self.stale = False
+
+    def _drain(self):
+        while self.emitted < len(self.entries):
+            yield self.entries[self.emitted]
+            self.emitted += 1
+
+    def stream(self):
+        """Drive the closure, yielding each entry as it is admitted:
+        seeds first, then fixpoint-discovery order (not DL order). The
+        cursor is table state, so a consumer may stop early and keep
+        the table, and after raise_cap() a new stream() resumes with
+        only the unseen entries."""
+        yield from self._drain()
         for _ in range(64):
             n = len(self.entries)
             for fi in range(n):
@@ -1084,31 +1175,57 @@ class FTable:
                 if dk is None:
                     continue
                 for ai in list(self.by_type.get(dk, [])):
-                    if ('app', fi, ai) not in self.tried:
-                        self.tried.add(('app', fi, ai))
-                        self.mk_apply(fi, ai)
+                    mk = ('app', fi, ai)
+                    if self._fresh_move(mk):
+                        self._mark_move(mk, self.mk_apply(fi, ai))
+                yield from self._drain()
             for ti in range(n):
                 for _ in self.gen_cons(ti):
                     pass
+                yield from self._drain()
             for di in range(n):
                 if self._sub(di, close=True):
                     _, _, sub = self.subs[di]
                     for bi in range(len(sub.entries)):
-                        if ('bind', di, bi) not in self.tried:
-                            self.tried.add(('bind', di, bi))
-                            self.mk_lam(di, bi)
-                            self.mk_pi(di, bi)
+                        mk = ('bind', di, bi)
+                        if self._fresh_move(mk):
+                            r1 = self.mk_lam(di, bi)
+                            r2 = self.mk_pi(di, bi)
+                            self._mark_move(
+                                mk, CAPPED if CAPPED in (r1, r2) else r1)
+                yield from self._drain()
             for si in range(n):
                 if not is_data(self.entries[si].tv):
                     continue
                 for mi in range(n):
                     for _ in self.gen_elims(si, mi):
                         pass
+                yield from self._drain()
             if len(self.entries) == n:
                 return
 
+    def raise_cap(self, max_dl):
+        """Raise the joint-DL cap: re-seed, clear cap-blocked sub-table
+        slots, and lift live sub-tables' caps. Cap rejections were
+        cap-tagged, never cached outright, so re-closing after a raise
+        reaches exactly what a fresh table at the new cap reaches."""
+        self.max_dl = max_dl
+        self.stale = True
+        for nm, tv in self.sc.vars:
+            self.add(('var', nm), tv)
+        self.add(('u', 0), ('VU', 1))
+        for di in [di for di, s in self.subs.items() if s is None]:
+            del self.subs[di]
+        for di, (_x, _sc2, sub) in self.subs.items():
+            sub.raise_cap(max_dl - 2 - count_nodes(self.entries[di].t))
+
     def random_step(self, rng):
-        """One weighted random move; the new pair, or None."""
+        """One weighted random move; the new pair, or None (a
+        cap-rejected move is a plain miss)."""
+        r = self._random_step(rng)
+        return None if r is CAPPED else r
+
+    def _random_step(self, rng):
         n = len(self.entries)
         kind = weighted(rng, [('app', 2.0), ('con', 2.0),
                               ('bind', 1.2), ('elim', 0.6)])
@@ -1160,6 +1277,19 @@ def forward_enumerate(sc, max_dl, depth=3):
     tab.close()
     return sorted(tab.entries,
                   key=lambda e: (e.dl, to_str(e.qT), to_str(e.t)))
+
+
+def forward_stream(sc, max_dl, depth=3):
+    """Forward pairs as a stream: each pair is yielded the moment the
+    kernel admits it (fixpoint-discovery order, not DL order), so a
+    batch builder can consume lazily instead of waiting for saturation
+    plus a sort (forward_enumerate). For DL-banded output drive an
+    FTable directly -- close(), sort the entries, raise_cap(), then
+    stream() again for the new band. Bands are lossless but only
+    approximate DL order: a raised cap can back-fill a *smaller* pair
+    whose every derivation passes through a previously-capped
+    intermediate."""
+    yield from FTable(sc, max_dl, depth).stream()
 
 
 def forward_sample(sc, rng, max_dl, depth=3, stall=2000):
@@ -1248,6 +1378,15 @@ def build(x):
         return ('let', x[1][0], build(x[1][1]), build(x[2]))
     if h == 'the':
         return ('the', build(x[1]), build(x[2]))
+    if h == 'elim':
+        # (elim s P (tag => c) ...): the printer's own spelling; the
+        # motive's target universe is derived by the kernel
+        cases = {}
+        for c in x[3:]:
+            if len(c) != 3 or c[1] != '=>':
+                raise ValueError('bad elim case (want (tag => body))')
+            cases[c[0]] = build(c[2])
+        return ('elim', build(x[1]), build(x[2]), cases)
     if isinstance(h, str) and h == 'suc':
         return ('con', 'suc', [build(x[1])])
     if h == 'con':
@@ -1360,6 +1499,11 @@ def main():
                          'auto-exposed and compute nothing (free-algebra '
                          'syntax; postulated equalities break canonicity '
                          'for goals that use them)')
+    ap.add_argument('--respell', type=float, default=0.0, metavar='P',
+                    help='sampled modes (--samples, --forward-samples): '
+                         'probability a pair is re-spelled through the '
+                         'erased syntax (the, single-use let, redex '
+                         'under an ascribed lambda) and re-checked')
     ap.add_argument('--max-size', type=int, default=11)
     ap.add_argument('--min-budget', type=int, default=3)
     ap.add_argument('--max-budget', type=int, default=60)
@@ -1413,6 +1557,14 @@ def main():
         for e in stream:
             if not keep(e):
                 continue
+            if (args.respell and args.forward_samples
+                    and rng.random() < args.respell):
+                r = respell(sc, e.t, e.tv, rng)
+                if r:
+                    nt, net = r
+                    e = e._replace(t=nt, et=net,
+                                   dl=1 + count_nodes(e.qT)
+                                   + count_nodes(nt))
             print(f'#{shown:03d} [DL {e.dl}]  {to_str(e.t)}  :  '
                   f'{to_str(e.qT)}')
             obs = observe(sc, e.et, e.tv, args.window)
@@ -1449,6 +1601,10 @@ def main():
     for _ in range(n):
         t, et = sample_goal(sc, goalV, rng, args.min_budget, args.tau,
                             args.max_budget)
+        if args.respell and rng.random() < args.respell:
+            r = respell(sc, t, goalV, rng)
+            if r:
+                t, et = r
         key = to_str(t)
         dup = ' (dup)' if key in seen else ''
         seen.add(key)

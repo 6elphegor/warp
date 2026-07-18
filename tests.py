@@ -336,15 +336,173 @@ ok('sampled pairs re-check against their printed types',
              eval_(infer_type(CTX, ENV, 0, e.qT)[1], ENV)) is not None
        for e in fs))
 
-# the sampler's invented types get the same treatment (--inhabit path)
+# the sampler's invented types get the same treatment (--inhabit path);
+# an indexed desc types at index -> U0, so round-trip at its own type
 sc_s = root_scope(['Nat', 'Bool'])
-_, edt = infer_type(sc_s.ctx, sc_s.env, 0,
-                    sample_desc(sc_s, random.Random(0)))
+dt, _ivs = sample_desc(sc_s, random.Random(0))
+dTv, edt = infer(sc_s.ctx, sc_s.env, 0, dt)
 register_local_data(edt, sc_s)
 dv = eval_(edt, sc_s.env)
 ok('sampled datatype survives a readback round-trip',
-   conv(eval_(check(sc_s.ctx, sc_s.env, 0, quote(dv, 0), ('VU', 0)),
+   conv(eval_(check(sc_s.ctx, sc_s.env, 0, quote(dv, 0), dTv),
               sc_s.env), dv, 0))
+
+# --- coverage: generated corpora span the whole term grammar ------------
+# LANGUAGE.md's term grammar is ten constructs. Backward sampling,
+# forward sampling, and the respeller must jointly emit every one -- a
+# construct missing from this corpus is a construct an LLM trained on
+# the generated data would never see. Declaration features (index
+# telescopes, indexed rec fields, dependent fields, result indices) are
+# covered by the *context*: a serialized training example carries its
+# scope's declarations, so the prelude's are checked here.
+
+import prelude  # noqa: E402
+from generate import sample_goal  # noqa: E402
+from respell import respell, sites, free_vars  # noqa: E402
+
+GRAMMAR = {'var', 'u', 'pi', 'lam', 'app', 'let', 'the', 'mu', 'con',
+           'elim'}
+crng = random.Random(2)
+tags = set()
+
+
+def add_tags(t):
+    for _, s in sites(t):
+        tags.add(s[0])
+
+
+sc_bw = root_scope(['Nat', 'add'])
+_, eg = infer_type(sc_bw.ctx, sc_bw.env, 0, parse_goal('(-> Nat Nat)'))
+gv_fn = eval_(eg, sc_bw.env)
+bw = [sample_goal(sc_bw, gv_fn, crng, 8, 6.0, 24)[0] for _ in range(25)]
+for t in bw:
+    add_tags(t)
+
+sc_ty = root_scope(['Nat', 'Bool'])
+for goal, n in [('U0', 12), ('U1', 4)]:
+    _, eg = infer_type(sc_ty.ctx, sc_ty.env, 0, parse_goal(goal))
+    gvu = eval_(eg, sc_ty.env)
+    for _ in range(n):
+        add_tags(sample_goal(sc_ty, gvu, crng, 3, 5.0, 20)[0])
+
+for e in itertools.islice(
+        forward_sample(root_scope(['Nat', 'Bool', 'not']),
+                       random.Random(5), 12), 25):
+    add_tags(e.t)
+    add_tags(e.qT)
+
+got = {}
+for kind in ('the-root', 'the-in', 'let', 'beta'):
+    for t in bw:
+        r = respell(sc_bw, t, gv_fn, crng, kind=kind)
+        if r:
+            got[kind] = r[0]
+            add_tags(r[0])
+            break
+ok('respeller lands every rewrite kind', len(got) == 4)
+ok('respelled root ascription', got['the-root'][0] == 'the')
+lt = got['let']
+ok('respelled let is single-use (generator lets are >= 2 uses)',
+   lt[0] == 'let' and count_uses(lt[3], lt[1]) == 1)
+bt = got['beta']
+ok('respelled beta: redex headed by an ascribed lambda',
+   bt[0] == 'app' and bt[1][0] == 'the' and bt[1][2][0] == 'lam')
+
+missing = GRAMMAR - tags
+ok('corpus covers all ten grammar constructs', not missing)
+
+feats = set()
+
+
+def walk_feats(t, out):
+    if isinstance(t, tuple):
+        if t and t[0] == 'mu' and isinstance(t[1], dict):
+            d = t[1]
+            if d['indices']:
+                out.add('index-telescope')
+            for _tg, fields, res in d['cons']:
+                if res:
+                    out.add('result-indices')
+                earlier = set()
+                for f in fields:
+                    if f[0] == 'rec' and f[2]:
+                        out.add('indexed-rec')
+                    if f[0] == 'arg' and free_vars(f[2]) & earlier:
+                        out.add('dependent-field')
+                    earlier.add(f[1])
+        for sub in t[1:]:
+            walk_feats(sub, out)
+    elif isinstance(t, list):
+        for s in t:
+            walk_feats(s, out)
+    elif isinstance(t, dict):
+        for s in t.values():
+            walk_feats(s, out)
+
+
+for _nm, _ty2, _etm2 in prelude.DEFS:
+    if _etm2 is not None:
+        walk_feats(_etm2, feats)
+ok('context declarations cover indexed-family syntax',
+   {'index-telescope', 'result-indices', 'indexed-rec',
+    'dependent-field'} <= feats)
+
+# generated declarations themselves must exercise the same syntax now
+# that sample_desc routes its parts through the term sampler
+from generate import Fail, Exhausted, STEPS  # noqa: E402
+
+gen_feats = set()
+sc_d = root_scope(['Nat', 'Bool', 'Fin'])
+drng = random.Random(3)
+made = 0
+STEPS[0] = 10 ** 9
+for _ in range(120):
+    try:
+        dt2, _ = sample_desc(sc_d, drng)
+        infer(sc_d.ctx, sc_d.env, 0, dt2)
+    except (Fail, Exhausted, TypeErr):
+        continue
+    made += 1
+    walk_feats(dt2, gen_feats)
+ok('sampled declarations typecheck at their own types', made >= 60)
+ok('generated declarations exercise indexed-family syntax',
+   {'index-telescope', 'result-indices', 'indexed-rec',
+    'dependent-field'} <= gen_feats)
+
+# --- forward streaming and iterative deepening --------------------------
+# stream() must yield exactly the closure, resumably; raising the cap
+# must reach exactly what a fresh table at the higher cap reaches (cap
+# rejections must not poison the seen/tried caches).
+
+from generate import FTable, forward_stream  # noqa: E402
+
+
+def fkeys(es):
+    return {(to_str(e.t), to_str(e.qT)) for e in es}
+
+
+sc_st = root_scope(['Nat', 'Bool', 'not'])
+fresh10 = fkeys(forward_enumerate(sc_st, 10, depth=2))
+tab = FTable(sc_st, 8, 2)
+band8 = list(tab.stream())
+ok('stream() yields exactly the closed table',
+   fkeys(band8) == fkeys(tab.entries)
+   and len(band8) == len(tab.entries))
+ok('streamed table matches a fresh cap-8 enumeration',
+   fkeys(band8) == fkeys(forward_enumerate(sc_st, 8, depth=2)))
+tab.raise_cap(10)
+band10 = list(tab.stream())
+ok('cap raise closes to exactly the fresh cap-10 table',
+   fkeys(tab.entries) == fresh10)
+ok('the resumed stream yields only the new band, no repeats',
+   fkeys(band8) | fkeys(band10) == fresh10
+   and not fkeys(band8) & fkeys(band10))
+early = list(itertools.islice(forward_stream(sc_st, 10, depth=2), 6))
+ok('forward_stream stops early on demand', len(early) == 6)
+ok('early-streamed pairs re-check against their printed types',
+   all(check(sc_st.ctx, sc_st.env, 0, e.t,
+             eval_(infer_type(sc_st.ctx, sc_st.env, 0, e.qT)[1],
+                   sc_st.env)) is not None for e in early))
 
 print(f'{len(PASS)} tests passed')
 for p in PASS:

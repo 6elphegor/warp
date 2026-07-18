@@ -17,9 +17,11 @@ The term language has exactly one binder family and one data mechanism:
     ('mu', desc)                      a datatype, first-class term
     ('con', tag, [args])              constructor application (surface;
                                       elaborates to ('con*', tag, args, kinds))
-    ('elim', l, scrut, motive, {tag: case})
+    ('elim', scrut, motive, {tag: case})
                                       the generic dependent eliminator;
-                                      l is the motive's target universe
+                                      the motive's target universe is
+                                      derived from the motive, never
+                                      stored (see infer_elim)
 
 A desc is the entire "data declaration", made of ordinary terms:
 
@@ -72,7 +74,7 @@ def tick():
 #   ('VMu', desc, env, idx_tuple)          possibly partially applied
 #   ('VCon', tag, [args], kinds)
 #   ('VNe', head, spine)                   head = ('lvl', k);
-#       spine entries: ('app', v) | ('elim', l, motiveV, {tag: (env, term)})
+#       spine entries: ('app', v) | ('elim', motiveV, {tag: (env, term)})
 # A closure `clo` is either (env, term) or a Python function.
 # ---------------------------------------------------------------------------
 
@@ -112,8 +114,8 @@ def eval_(t, env):
     if tag == 'con*':
         return ('VCon', t[1], [eval_(a, env) for a in t[2]], t[3])
     if tag == 'elim':
-        _, l, s, m, cases = t
-        return velim(l, eval_(s, env), eval_(m, env),
+        _, s, m, cases = t
+        return velim(eval_(s, env), eval_(m, env),
                      {k: (env, c) for k, c in cases.items()})
     if tag == 'con':
         raise TypeErr('unelaborated con reached eval')
@@ -138,7 +140,7 @@ def vapps(f, args):
     return f
 
 
-def velim(l, s, P, cases):
+def velim(s, P, cases):
     tick()
     if s[0] == 'VCon':
         _, tag, args, kinds = s
@@ -147,10 +149,10 @@ def velim(l, s, P, cases):
         for a, k in zip(args, kinds):
             f = vapp(f, a)
             if k == 'rec':
-                f = vapp(f, velim(l, a, P, cases))
+                f = vapp(f, velim(a, P, cases))
         return f
     if s[0] == 'VNe':
-        return ('VNe', s[1], s[2] + (('elim', l, P, cases),))
+        return ('VNe', s[1], s[2] + (('elim', P, cases),))
     raise TypeErr('elim of a non-data value')
 
 
@@ -177,7 +179,7 @@ def term_fvs(t):
     if tag in ('con', 'con*'):
         return set().union(set(), *[term_fvs(a) for a in t[2]])
     if tag == 'elim':
-        _, _, s, m, cases = t
+        _, s, m, cases = t
         return (term_fvs(s) | term_fvs(m)
                 | set().union(set(), *[term_fvs(c) for c in cases.values()]))
     if tag == 'mu':
@@ -248,8 +250,8 @@ def conv(a, b, l):
                 if not conv(ea[1], eb[1], l):
                     return False
             else:
-                _, _, Pa, ca = ea
-                _, _, Pb, cb = eb
+                _, Pa, ca = ea
+                _, Pb, cb = eb
                 if not conv(Pa, Pb, l) or set(ca) != set(cb):
                     return False
                 for t in ca:
@@ -312,8 +314,8 @@ def quote(v, l, names=None):
             if e[0] == 'app':
                 t = ('app', t, quote(e[1], l, names))
             else:
-                _, ll, P, cs = e
-                t = ('elim', ll, t, quote(P, l, names),
+                _, P, cs = e
+                t = ('elim', t, quote(P, l, names),
                      {tg: quote(eval_(cs[tg][1], cs[tg][0]), l, names)
                       for tg in cs})
         return t
@@ -509,11 +511,53 @@ def check_indices(ctx, env, l, terms, ed, denv):
     return out
 
 
+def terminal_level_v(tv, l):
+    """The universe a Pi-chain value lands in; TypeErr otherwise."""
+    k = l + 4096
+    while tv[0] == 'VPi':
+        tv = capply(tv[1], tv[3], vvar(k))
+        k += 1
+    if tv[0] != 'VU':
+        raise TypeErr('motive must target a universe')
+    return tv[1]
+
+
+def motive_level(ctx, env, l, m, d, denv, selfB):
+    """The motive's target universe, derived rather than annotated.
+    Peel the motive's lams through the index-and-scrutinee telescope
+    (whose types are known from the scrutinee's datatype before any
+    level is needed), then infer what remains; the level is the
+    terminal universe of that inferred type. Handles full-arity lams
+    (the generated shape), eta-short lams with inferable bodies, and
+    non-lam motives (variables, ascriptions, spines) uniformly."""
+    e, fctx, fenv, fl = dict(denv), dict(ctx), dict(env), l
+    acc = []
+    i = 0
+    while m[0] == 'lam' and i < len(d['indices']) + 1:
+        if i < len(d['indices']):
+            nm, T = d['indices'][i]
+            Tv = eval_(T, e)
+        else:
+            Tv = vapps(selfB, acc)
+        xv = vvar(fl)
+        if i < len(d['indices']):
+            e[d['indices'][i][0]] = xv
+            acc.append(xv)
+        fctx[m[1]] = Tv
+        fenv[m[1]] = xv
+        fl += 1
+        m = m[2]
+        i += 1
+    T, _ = infer(fctx, fenv, fl, m)
+    return terminal_level_v(T, fl)
+
+
 def infer_elim(ctx, env, l, t):
-    _, lev, s, m, cases = t
+    _, s, m, cases = t
     sT, es = infer(ctx, env, l, s)
     d, denv, idx = mu_parts(sT)
     selfB = ('VMu', d, denv, ())
+    lev = motive_level(ctx, env, l, m, d, denv, selfB)
 
     def motive_ty(i, e, acc):
         if i == len(d['indices']):
@@ -533,7 +577,7 @@ def infer_elim(ctx, env, l, t):
     for ctag, fields, res in d['cons']:
         ct = case_type(denv, selfB, Pv, ctag, fields, res)
         ecases[ctag] = check(ctx, env, l, cases[ctag], ct)
-    return vapps(Pv, idx + [eval_(es, env)]), ('elim', lev, es, em, ecases)
+    return vapps(Pv, idx + [eval_(es, env)]), ('elim', es, em, ecases)
 
 
 def case_type(denv, selfB, Pv, ctag, fields, res):
@@ -583,8 +627,8 @@ def count_nodes(t):
     if tag in ('con', 'con*'):
         return 1 + sum(count_nodes(a) for a in t[2])
     if tag == 'elim':
-        return (1 + count_nodes(t[2]) + count_nodes(t[3])
-                + sum(count_nodes(c) for c in t[4].values()))
+        return (1 + count_nodes(t[1]) + count_nodes(t[2])
+                + sum(count_nodes(c) for c in t[3].values()))
     if tag == 'mu':
         d = t[1]
         n = 1
@@ -654,8 +698,8 @@ def to_str(t):
         return f'({t[1]} ' + ' '.join(to_str(a) for a in t[2]) + ')'
     if tag == 'elim':
         cs = ' '.join(f'({tg} => {to_str(c)})'
-                      for tg, c in sorted(t[4].items()))
-        return f'(elim {to_str(t[2])} {to_str(t[3])} {cs})'
+                      for tg, c in sorted(t[3].items()))
+        return f'(elim {to_str(t[1])} {to_str(t[2])} {cs})'
     if tag == 'mu':
         d = t[1]
         ix = ' '.join(f'({nm} {to_str(T)})' for nm, T in d['indices'])
