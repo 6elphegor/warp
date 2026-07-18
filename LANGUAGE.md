@@ -37,6 +37,8 @@ Types are terms; there is no separate type grammar.
         | (e1 e2)                  application
         | (let (x e1) e2)          transparent local definition: e1 is
                                    inferred, x is bound to e1's value
+        | (the T e)                type ascription: e checked at T,
+                                   inferable; erased at evaluation
         | (mu D)                   a datatype — a first-class term
         | (con c e ...)            constructor application
         | (elim l e P cases)       the generic dependent eliminator;
@@ -88,6 +90,15 @@ terms over the fields. That is the entire data mechanism.
   conversion sees through the definition without any delta-unfolding
   machinery. Evaluation substitutes the value, so `let` never survives
   readback.
+- `(the T e)` is the standard bidirectional annotation rule: `T` is
+  checked to be a type, `e` is checked against it, and the whole term
+  **infers** at `T`. It is the mode-shift from checking to synthesis,
+  so checking-only spellings become legal wherever inference is
+  demanded: `(let (x (the T (lam ...))) ...)`, `(elim (the Nat 3) ...)`,
+  an ascribed lambda heading a spine. Evaluation erases it — there is
+  no ascription value, so it never survives readback — and it costs
+  `1 + |T| + |e|` nodes, the same joint price as an external
+  (type, term) pair.
 - Conversion is untyped NbE-value comparison with eta for functions.
   Datatypes are **generative**: a datatype is its declaration's
   identity, so two textually identical `mu`s are distinct types. For a

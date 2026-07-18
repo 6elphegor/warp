@@ -176,6 +176,48 @@ ok('induction proves add k 0 = k',
                       ap('Id', NatT, ap('add', V('k'), nat(0)), V('k'))))
    is not None)
 
+# --- the: type ascription makes checkable terms inferable ----------------
+
+the_ = lambda T, t: ('the', T, t)  # noqa: E731
+
+ok('the infers: (the Nat 3) : Nat',
+   conv(infer(CTX, ENV, 0, the_(NatT, nat(3)))[0], ENV['Nat'], 0))
+
+ok('the erases at evaluation',
+   to_str(norm_top(the_(NatT, nat(3)), NatT)) == '3')
+
+# a bare constructor is not a legal let value (see above); ascribed it is
+ok('let of an ascribed constructor',
+   to_str(norm_top(let_('k', the_(NatT, nat(3)),
+                        ap('add', V('k'), V('k'))), NatT)) == '6')
+
+# elim of a literal scrutinee: unwritable bare, writable ascribed
+double2 = elim(the_(NatT, nat(2)), lam('_x', NatT),
+               {'zero': nat(0),
+                'suc': lam('k ih', ('con', 'suc', [('con', 'suc',
+                                                    [V('ih')])]))})
+ok('elim of an ascribed literal computes',
+   to_str(norm_top(double2, NatT)) == '4')
+
+# an ascribed lambda heads a spine (redex spellings become writable)
+ok('ascribed lambda applies',
+   to_str(norm_top(ap(the_(arrow(NatT, NatT), lam('n', V('n'))), nat(3)),
+                   NatT)) == '3')
+
+ok('the costs 1 + type + term',
+   count_nodes(the_(NatT, nat(3))) == 1 + 1 + count_nodes(nat(3)))
+
+eth = infer(CTX, ENV, 0, the_(NatT, nat(2)))[1]
+ok('the elaboration keeps the annotation and re-infers',
+   eth[0] == 'the' and infer(CTX, ENV, 0, eth) is not None)
+
+rejects('the rejects a mistyped payload', ('con', 'true', []), NatT)
+try:
+    infer(CTX, ENV, 0, the_(NatT, ('con', 'true', [])))
+    raise AssertionError('the Nat true should be rejected')
+except TypeErr:
+    ok('(the Nat true) rejected')
+
 # --- generativity and mismatch rejections --------------------------------
 
 rejects('Bool literal is not a Nat', ('con', 'true', []), NatT)
@@ -209,6 +251,10 @@ for name, goal in [
 ok('goal-language let parses and computes',
    to_str(norm_top(parse_goal('(let (k (add 2 2)) (mul k k))'),
                    NatT)) == '16')
+
+ok('goal-language the parses and computes',
+   to_str(norm_top(parse_goal('(let (k (the Nat 3)) (add k k))'),
+                   NatT)) == '6')
 
 sc_add = root_scope(['add'])
 lets = list(enum_lets(sc_add, ENV['Nat'], 11))

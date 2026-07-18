@@ -41,6 +41,8 @@ Types are terms; there is no separate type grammar.
         | (e1 e2)                  application
         | (let (x e1) e2)          transparent local definition: e1 is
                                    inferred, x is bound to e1's value
+        | (the T e)                type ascription: e checked at T,
+                                   inferable; erased at evaluation
         | (mu D)                   a datatype — a first-class term
         | (con c e ...)            constructor application
         | (elim l e P cases)       the generic dependent eliminator;

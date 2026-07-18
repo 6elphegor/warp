@@ -228,6 +228,8 @@ def replace_sub(t, pairs):
     if tag == 'let':
         return ('let', t[1], replace_sub(t[2], pairs),
                 replace_sub(t[3], pairs))
+    if tag == 'the':
+        return ('the', replace_sub(t[1], pairs), replace_sub(t[2], pairs))
     if tag in ('con', 'con*'):
         return (tag, t[1], [replace_sub(a, pairs) for a in t[2]]) + t[3:]
     if tag == 'elim':
@@ -306,6 +308,8 @@ def count_uses(t, x):
     if tag == 'let':
         return (count_uses(t[2], x)
                 + (0 if t[1] == x else count_uses(t[3], x)))
+    if tag == 'the':
+        return count_uses(t[1], x) + count_uses(t[2], x)
     if tag in ('con', 'con*'):
         return sum(count_uses(a, x) for a in t[2])
     if tag == 'elim':
@@ -1175,7 +1179,7 @@ def forward_sample(sc, rng, max_dl, depth=3, stall=2000):
 # ---------------------------------------------------------------------------
 # Goal expressions: a tiny s-expression surface over prelude names.
 #   (-> A B C)   (pi (x A) B)   (lam (x ...) e)   (let (x v) e)
-#   (f a b)   ints for Nat
+#   (the T e)   (f a b)   ints for Nat
 #   (con c e ...)  a constructor of any type in scope
 #   (data Name [((i T) ...)] (c field ... [-> idx ...]) ...)
 #     field ::= (x T) | (x rec idx ...); the optional first group is the
@@ -1242,6 +1246,8 @@ def build(x):
         return b
     if h == 'let':
         return ('let', x[1][0], build(x[1][1]), build(x[2]))
+    if h == 'the':
+        return ('the', build(x[1]), build(x[2]))
     if isinstance(h, str) and h == 'suc':
         return ('con', 'suc', [build(x[1])])
     if h == 'con':

@@ -12,6 +12,8 @@ The term language has exactly one binder family and one data mechanism:
     ('let', x, v, b)                  transparent local definition: v is
                                       inferred, x is bound to v's *value*
                                       (definitional unfolding for free)
+    ('the', T, t)                     type ascription: t checked at T,
+                                      inferable; erased at evaluation
     ('mu', desc)                      a datatype, first-class term
     ('con', tag, [args])              constructor application (surface;
                                       elaborates to ('con*', tag, args, kinds))
@@ -103,6 +105,8 @@ def eval_(t, env):
         return vapp(eval_(t[1], env), eval_(t[2], env))
     if tag == 'let':
         return eval_(t[3], {**env, t[1]: eval_(t[2], env)})
+    if tag == 'the':
+        return eval_(t[2], env)
     if tag == 'mu':
         return ('VMu', t[1], env, ())
     if tag == 'con*':
@@ -168,6 +172,8 @@ def term_fvs(t):
         return term_fvs(t[1]) | term_fvs(t[2])
     if tag == 'let':
         return term_fvs(t[2]) | (term_fvs(t[3]) - {t[1]})
+    if tag == 'the':
+        return term_fvs(t[1]) | term_fvs(t[2])
     if tag in ('con', 'con*'):
         return set().union(set(), *[term_fvs(a) for a in t[2]])
     if tag == 'elim':
@@ -368,6 +374,11 @@ def infer(ctx, env, l, t):
         x = t[1]
         bT, eb = infer({**ctx, x: vT}, {**env, x: eval_(ev, env)}, l, t[3])
         return bT, ('let', x, ev, eb)
+    if tag == 'the':
+        _, eT = infer_type(ctx, env, l, t[1])
+        Tv = eval_(eT, env)
+        et = check(ctx, env, l, t[2], Tv)
+        return Tv, ('the', eT, et)
     if tag == 'mu':
         lev, ed = check_desc(ctx, env, l, t[1])
 
@@ -567,6 +578,8 @@ def count_nodes(t):
         return 1 + count_nodes(t[1]) + count_nodes(t[2])
     if tag == 'let':
         return 1 + count_nodes(t[2]) + count_nodes(t[3])
+    if tag == 'the':
+        return 1 + count_nodes(t[1]) + count_nodes(t[2])
     if tag in ('con', 'con*'):
         return 1 + sum(count_nodes(a) for a in t[2])
     if tag == 'elim':
@@ -630,6 +643,8 @@ def to_str(t):
         return '(' + ' '.join(to_str(x) for x in [t] + sp[::-1]) + ')'
     if tag == 'let':
         return f'(let ({t[1]} {to_str(t[2])}) {to_str(t[3])})'
+    if tag == 'the':
+        return f'(the {to_str(t[1])} {to_str(t[2])})'
     if tag in ('con', 'con*'):
         n = as_nat(t)
         if n is not None:
